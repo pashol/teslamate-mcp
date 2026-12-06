@@ -40,6 +40,13 @@ HTTP error rather than changing the API service.
 
 ## Docker / existing Tesla stack
 
+GitHub Actions builds the Docker image for pull requests and publishes it to
+`ghcr.io/<owner>/<repository>` on pushes to `main` and `v*` tags. The default
+branch receives the `latest` tag; version tags retain their Git tag. Package
+visibility is managed separately in GitHub's package settings. The published
+image uses the Dockerfile's default configuration (without optional OAuth
+dependencies).
+
 1. Put the source in a `teslamate-mcp/` subdirectory of the existing stack.
 2. Merge the service from `compose.example.yml` into its `compose.yml`, changing
    build context to `./teslamate-mcp`.
