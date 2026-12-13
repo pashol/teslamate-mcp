@@ -11,9 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -24,6 +22,7 @@ import (
 var definitions []byte
 
 type Config struct {
+	broker                        *broker
 	token, base, apiToken, header string
 	origins, hosts                map[string]bool
 }
@@ -95,13 +94,20 @@ func newHandler(cfg Config, client *http.Client) (http.Handler, error) {
 			w.Write([]byte(`{"status":"ok"}`))
 			return
 		}
+		if cfg.broker != nil && cfg.broker.serve(w, r) {
+			return
+		}
 		if v := r.Header.Values("Origin"); len(v) > 1 || len(v) == 1 && !cfg.origins[v[0]] {
 			http.Error(w, "Origin not allowed", 403)
 			return
 		}
 		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-		if len(r.Header.Values("Authorization")) != 1 || !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.token)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="teslamate-mcp"`)
+		if len(r.Header.Values("Authorization")) != 1 || !strings.EqualFold(scheme, "Bearer") || token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.token)) != 1 && (cfg.broker == nil || !cfg.broker.valid(r.Context(), token)) {
+			challenge := `Bearer realm="teslamate-mcp"`
+			if cfg.broker != nil {
+				challenge += `, resource_metadata="` + cfg.broker.cfg.base + `/.well-known/oauth-protected-resource/mcp"`
+			}
+			w.Header().Set("WWW-Authenticate", challenge)
 			http.Error(w, "Bearer authentication required", 401)
 			return
 		}
@@ -131,20 +137,19 @@ func main() {
 		r.Body.Close()
 		return
 	}
-	// Replace this process, even for partial OAuth settings: Python validates
-	// the complete configuration and owns the encrypted session store.
-	for _, key := range []string{"MCP_GOOGLE_CLIENT_ID", "MCP_GOOGLE_CLIENT_SECRET", "MCP_GOOGLE_ALLOWED_EMAILS", "MCP_OAUTH_BASE_URL", "MCP_OAUTH_SIGNING_KEY", "MCP_OAUTH_STORAGE_KEY", "MCP_OAUTH_STORAGE_DIR"} {
-		if os.Getenv(key) != "" {
-			python, err := exec.LookPath("python")
-			if err != nil {
-				log.Fatal(err)
-			}
-			log.Fatal(syscall.Exec(python, []string{"python", "-m", "teslamate_mcp"}, os.Environ()))
-		}
-	}
 	cfg, err := config()
 	if err != nil {
 		log.Fatal(err)
+	}
+	provider, err := loadProvider()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if provider != nil {
+		cfg.broker, err = newBroker(context.Background(), provider)
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	h, err := newHandler(cfg, client())
 	if err != nil {

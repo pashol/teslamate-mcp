@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect to TeslaMate</title>
+<h1>Share TeslaMate data?</h1>
+<p>This application will be able to read vehicle status, charging and trip history, including locations.</p>
+<p>Continue only if you trust the application receiving access at:</p>
+<p><strong>{{.Redirect}}</strong></p>
+<form method="post">
+  <input type="hidden" name="txn_id" value="{{.ID}}">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <button name="action" value="approve">Continue with {{.Issuer}}</button>
+  <button name="action" value="deny">Cancel</button>
+</form>
+</html>
