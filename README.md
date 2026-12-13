@@ -15,7 +15,8 @@ deployment, connection-check and troubleshooting instructions.
 `list_cars`, `get_car`, `get_status`, `get_battery_health`, `list_charges`,
 `get_current_charge`, `get_charge`, `list_drives`, `get_drive`, `get_updates`,
 `get_global_settings`, `get_api_info`, plus the aggregations
-`get_driving_statistics` and `get_charging_statistics`.
+`get_driving_statistics`, `get_charging_statistics` and
+`get_cost_per_distance`.
 
 The statistics tools fetch **all** pages of drives/charges for the requested
 range server-side (capped at 20 pages of 500; larger ranges return an error
@@ -24,7 +25,10 @@ instead of partial totals — split the range) and group by `total`, `day`,
 Consumption and cost-per-distance are weighted totals (sum over sum), not
 averages of per-record ratios. `get_charging_statistics` includes a cost
 breakdown by address; an AC/DC split is not available from the charges list
-endpoint and is not offered. There is no battery-health history: upstream
+endpoint and is not offered. `get_cost_per_distance` divides total charging
+cost in the period by total driven distance in the same period and is marked
+`estimate: true` — charging and driving in a calendar period are not the
+same energy; its field name follows the upstream unit (per 100 km or mi). There is no battery-health history: upstream
 `/battery-health` returns a single snapshot, already exposed as
 `get_battery_health`.
 

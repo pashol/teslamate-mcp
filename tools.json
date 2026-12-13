@@ -515,5 +515,53 @@
       "idempotentHint": true,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "get_cost_per_distance",
+    "description": "Estimate charging cost per 100 distance units for a period: total charging cost in the period divided by total driven distance in the same period. Marked estimate=true (charging and driving in a calendar period are different energy). Field name follows the upstream length unit (cost_per_100km or cost_per_100mi); cost is in upstream-reported currency units, TeslaMateAPI returns no currency field.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_cost_per_distanceArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
   }
 ]

@@ -16,6 +16,7 @@ type aggregateHandler func(ctx context.Context, cfg Config, cl *http.Client, raw
 var aggregateHandlers = map[string]aggregateHandler{
 	"get_driving_statistics":  drivingStatistics,
 	"get_charging_statistics": chargingStatistics,
+	"get_cost_per_distance":   costPerDistance,
 }
 
 type statisticsArguments struct {
