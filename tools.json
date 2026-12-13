@@ -395,5 +395,173 @@
       "idempotentHint": true,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "get_driving_statistics",
+    "description": "Aggregate all drives in a period (all pages) grouped by total, day, week, month or year. Consumption per distance is weighted (total energy over total distance of energy-bearing drives; null-energy drives are counted separately). Units are upstream TeslaMate units. Prefer narrow date ranges.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        },
+        "group_by": {
+          "default": "month",
+          "enum": [
+            "total",
+            "day",
+            "week",
+            "month",
+            "year"
+          ],
+          "title": "Group By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_driving_statisticsArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_charging_statistics",
+    "description": "Aggregate all charges in a period (all pages) grouped by total, day, week, month or year, with a cost breakdown by address. Average charging power and cost per kWh are weighted totals. An AC/DC split is not available from the charges list endpoint. Units are upstream TeslaMate units. Prefer narrow date ranges.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        },
+        "group_by": {
+          "default": "month",
+          "enum": [
+            "total",
+            "day",
+            "week",
+            "month",
+            "year"
+          ],
+          "title": "Group By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_charging_statisticsArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_cost_per_distance",
+    "description": "Estimate charging cost per 100 distance units for a period: total charging cost in the period divided by total driven distance in the same period. Marked estimate=true (charging and driving in a calendar period are different energy). Field name follows the upstream length unit (cost_per_100km or cost_per_100mi); cost is in upstream-reported currency units, TeslaMateAPI returns no currency field.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_cost_per_distanceArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
   }
 ]

@@ -113,10 +113,10 @@ def test_contract(service):
     assert c.post("/mcp", headers={"Authorization": "Bearer invalid"}).status_code == 401
     assert c.post("/mcp", content=b"x" * 65537).status_code == 413
     tools = rpc(c, "tools/list")["tools"]
-    assert len(tools) == 12
     expected = json.loads(Path("tools.json").read_text())
+    assert len(tools) == len(expected)
     assert {t["name"]: t for t in tools} == {t["name"]: t for t in expected}
-    for tool, path in zip(expected, [
+    for tool, path in zip(expected[:12], [
         "cars", "cars/1", "cars/1/status", "cars/1/battery-health", "cars/1/charges",
         "cars/1/charges/current", "cars/1/charges/1", "cars/1/drives", "cars/1/drives/1",
         "cars/1/updates", "globalsettings", "",
@@ -141,3 +141,12 @@ def test_contract(service):
     for args in ({"page_size": 501}, {"page": None}, {"start_date": "2026"}, {"car_id": True}):
         assert rpc(c, "tools/call", name="list_drives", arguments={"car_id": 1, **args})["isError"]
     assert rpc(c, "tools/call", name="get_car", arguments={"car_id": 999})["isError"]
+    # Aggregate tools dispatch server-side; the mock upstream carries no
+    # data.drives/data.charges, so statistics are empty (not errors) and
+    # cost-per-distance errors on zero distance rather than fabricating a value.
+    driving = rpc(c, "tools/call", name="get_driving_statistics", arguments={"car_id": 1})
+    assert not driving.get("isError") and driving["structuredContent"]["totals"]["drives"] == 0
+    charging = rpc(c, "tools/call", name="get_charging_statistics", arguments={"car_id": 1})
+    assert not charging.get("isError") and charging["structuredContent"]["totals"]["charges"] == 0
+    assert rpc(c, "tools/call", name="get_driving_statistics", arguments={"car_id": 1, "group_by": "quarter"})["isError"]
+    assert rpc(c, "tools/call", name="get_cost_per_distance", arguments={"car_id": 1})["isError"]

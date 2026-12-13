@@ -3,6 +3,9 @@
 !go.sum
 !main.go
 !tools.go
+!aggregate.go
+!stats.go
+!costs.go
 !tools.json
 !oidc.go
 !oauth.go

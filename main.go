@@ -76,6 +76,9 @@ func newHandler(cfg Config, client *http.Client) (http.Handler, error) {
 	}
 	for _, tool := range tools {
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			if handler, ok := aggregateHandlers[tool.Name]; ok {
+				return handler(ctx, cfg, client, req.Params.Arguments), nil
+			}
 			path, err := route(tool.Name, req.Params.Arguments)
 			if err != nil {
 				return failure(err.Error()), nil

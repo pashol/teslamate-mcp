@@ -9,7 +9,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -72,49 +71,22 @@ func route(name string, raw []byte) (string, error) {
 		if a.Page == nil || a.Size == nil || page <= 0 || size <= 0 || size > 500 {
 			return "", invalid
 		}
-		q := url.Values{"page": {strconv.Itoa(page)}, "show": {strconv.Itoa(size)}}
-		if a.Location != nil {
-			q.Set("location", *a.Location)
+		start, end, err := parseHistoryDates(a)
+		if err != nil {
+			return "", err
 		}
-		var start time.Time
-		for i, value := range []*string{a.Start, a.End} {
-			if value == nil {
-				continue
-			}
-			t, err := time.Parse(time.RFC3339, *value)
-			if err != nil {
-				return "", errors.New("Dates must be RFC3339 timestamps with a timezone")
-			}
-			if i == 0 {
-				start = t
-			} else if a.Start != nil && start.After(t) {
-				return "", errors.New("start_date must not be after end_date")
-			}
-			layout := "2006-01-02T15:04:05Z"
-			if t.Nanosecond() >= 1000 {
-				layout = "2006-01-02T15:04:05.000000Z"
-			}
-			q.Set([]string{"startDate", "endDate"}[i], t.UTC().Format(layout))
-		}
+		hq := historyQuery{start: start, end: end, location: a.Location, minDistance: a.Min, maxDistance: a.Max}
 		if name == "list_charges" {
-			return car + "/charges?" + q.Encode(), nil
+			hq.minDistance, hq.maxDistance = nil, nil
+			return car + "/charges?" + hq.values(page, size).Encode(), nil
 		}
 		if a.Min != nil && a.Max != nil && *a.Min > *a.Max {
 			return "", errors.New("min_distance must not exceed max_distance")
 		}
-		for k, d := range map[string]*float64{"minDistance": a.Min, "maxDistance": a.Max} {
-			if d != nil {
-				if *d < 0 {
-					return "", invalid
-				}
-				value := strconv.FormatFloat(*d, 'f', -1, 64)
-				if !strings.Contains(value, ".") {
-					value += ".0"
-				}
-				q.Set(k, value)
-			}
+		if (a.Min != nil && *a.Min < 0) || (a.Max != nil && *a.Max < 0) {
+			return "", invalid
 		}
-		return car + "/drives?" + q.Encode(), nil
+		return car + "/drives?" + hq.values(page, size).Encode(), nil
 	}
 	return "", invalid
 }
@@ -125,11 +97,11 @@ func client() *http.Client {
 func failure(msg string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
 }
-func fetch(ctx context.Context, c Config, cl *http.Client, path string) *mcp.CallToolResult {
+func fetchBytes(ctx context.Context, c Config, cl *http.Client, path string) ([]byte, *mcp.CallToolResult) {
 	const unavailable = "TeslaMateAPI unavailable or timed out"
 	req, err := http.NewRequestWithContext(ctx, "GET", c.base+path, nil)
 	if err != nil {
-		return failure(unavailable)
+		return nil, failure(unavailable)
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	if c.apiToken != "" {
@@ -141,26 +113,34 @@ func fetch(ctx context.Context, c Config, cl *http.Client, path string) *mcp.Cal
 	}
 	res, err := cl.Do(req)
 	if err != nil {
-		return failure(unavailable)
+		return nil, failure(unavailable)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return failure(fmt.Sprintf("TeslaMateAPI returned HTTP %d", res.StatusCode))
+		return nil, failure(fmt.Sprintf("TeslaMateAPI returned HTTP %d", res.StatusCode))
 	}
 	if enc := res.Header.Values("Content-Encoding"); len(enc) > 1 || len(enc) == 1 && !strings.EqualFold(enc[0], "identity") {
-		return failure("TeslaMateAPI returned a compressed response; uncompressed data is required")
+		return nil, failure("TeslaMateAPI returned a compressed response; uncompressed data is required")
 	}
 	const limit = 4 << 20
 	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
-		return failure(unavailable)
+		return nil, failure(unavailable)
 	}
 	if len(b) > limit {
-		return failure("TeslaMateAPI response too large; use a narrower date range")
+		return nil, failure("TeslaMateAPI response too large; use a narrower date range")
 	}
 	b = bytes.TrimSpace(b)
 	if !utf8.Valid(b) || !json.Valid(b) {
-		return failure("TeslaMateAPI returned invalid JSON")
+		return nil, failure("TeslaMateAPI returned invalid JSON")
+	}
+	return b, nil
+}
+
+func fetch(ctx context.Context, c Config, cl *http.Client, path string) *mcp.CallToolResult {
+	b, fail := fetchBytes(ctx, c, cl, path)
+	if fail != nil {
+		return fail
 	}
 	result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
 	switch b[0] {
