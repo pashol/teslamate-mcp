@@ -117,9 +117,12 @@ func (f *flow) request(method, path, body string, status int) *httptest.Response
 	return w
 }
 func (f *flow) authorize() url.Values {
+	return f.authorizeWith(redirect, "openid email")
+}
+func (f *flow) authorizeWith(redirect, scope string) url.Values {
 	f.t.Helper()
 	verifier := oauth2.GenerateVerifier()
-	params := url.Values{"client_id": {f.id}, "response_type": {"code"}, "redirect_uri": {redirect}, "code_challenge": {oauth2.S256ChallengeFromVerifier(verifier)}, "code_challenge_method": {"S256"}, "state": {"client-state"}, "resource": {publicBase + "/mcp"}, "scope": {"openid email"}}
+	params := url.Values{"client_id": {f.id}, "response_type": {"code"}, "redirect_uri": {redirect}, "code_challenge": {oauth2.S256ChallengeFromVerifier(verifier)}, "code_challenge_method": {"S256"}, "state": {"client-state"}, "resource": {publicBase + "/mcp"}, "scope": {scope}}
 	params.Set("redirect_uri", "https://wrong.example/cb")
 	f.request("GET", "/authorize?"+params.Encode(), "", 400)
 	params.Set("redirect_uri", redirect)

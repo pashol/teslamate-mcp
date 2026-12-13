@@ -9,11 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-jose/go-jose/v3"
 	"github.com/ory/fosite"
 	"github.com/ory/fosite/compose"
 	"github.com/ory/fosite/handler/oauth2"
@@ -37,6 +39,7 @@ type login struct {
 	provider                   *providerConfig
 }
 type broker struct {
+	keys chatGPTKeys
 	*store
 	server        fosite.OAuth2Provider
 	strategy      *oauth2.HMACSHAStrategy
@@ -52,6 +55,7 @@ func newBroker(ctx context.Context, cfg *providerConfig) (*broker, error) {
 		return nil, err
 	}
 	config := &fosite.Config{GlobalSecret: []byte(cfg.signing), EnforcePKCE: true, RefreshTokenScopes: []string{}, AccessTokenLifespan: time.Hour, AuthorizeCodeLifespan: 2 * time.Minute, RefreshTokenLifespan: refreshLife}
+	config.TokenURL = cfg.base + "/token"
 	strategy := compose.NewOAuth2HMACStrategy(config)
 	server := compose.Compose(config, s, strategy, compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory, compose.OAuth2PKCEFactory, compose.OAuth2TokenRevocationFactory)
 	return &broker{store: s, server: server, strategy: strategy, client: client(), pending: map[string]login{}, registrations: rate.NewLimiter(rate.Every(time.Minute), 12)}, nil
@@ -116,10 +120,11 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) bool {
 		send(w, 200, map[string]any{
 			"issuer": base, "registration_endpoint": base + "/register",
 			"authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token",
-			"revocation_endpoint": base + "/revoke", "revocation_endpoint_auth_methods_supported": []string{"none"},
-			"token_endpoint_auth_methods_supported": []string{"none"}, "response_types_supported": []string{"code"},
-			"grant_types_supported":            []string{"authorization_code", "refresh_token"},
-			"code_challenge_methods_supported": []string{"S256"}, "scopes_supported": scopes,
+			"revocation_endpoint": base + "/revoke", "revocation_endpoint_auth_methods_supported": []string{"none", "private_key_jwt"},
+			"token_endpoint_auth_methods_supported": []string{"none", "private_key_jwt"}, "response_types_supported": []string{"code"},
+			"token_endpoint_auth_signing_alg_values_supported": []string{"RS256"},
+			"grant_types_supported":                            []string{"authorization_code", "refresh_token"},
+			"code_challenge_methods_supported":                 []string{"S256"}, "scopes_supported": scopes,
 		})
 	case "POST /register":
 		b.register(w, r)
@@ -132,6 +137,10 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) bool {
 	case "POST /token":
 		b.token(w, r)
 	case "POST /revoke":
+		if r.ParseForm() != nil || !b.prepareAssertion(r) {
+			bad(w)
+			return true
+		}
 		err := b.update(r.Context(), func(ctx context.Context) error { return b.server.NewRevocationRequest(ctx, r) })
 		b.server.WriteRevocationResponse(r.Context(), w, err)
 	default:
@@ -318,8 +327,65 @@ func (b *broker) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, location, 302)
 }
+
+// ChatGPT uses a URL as its client ID rather than POST /register. Pin the
+// published client profile: never fetch a URL supplied by an OAuth caller.
+var chatGPTID = regexp.MustCompile(`^https://chatgpt\.com/oauth/([A-Za-z0-9_-]{1,128})/client\.json$`)
+
+const chatGPTJWKS = "https://chatgpt.com/oauth/jwks.json"
+
+type assertionKeys struct{}
+type chatGPTKeys struct {
+	mu    sync.Mutex
+	set   *jose.JSONWebKeySet
+	until time.Time
+}
+
+// Fetch before opening a write transaction. Keys are attached only to this
+// request; neither the key set nor the assertion is needed in stored grants.
+func (b *broker) prepareAssertion(r *http.Request) bool {
+	if r.PostForm.Get("client_assertion") == "" {
+		return r.PostForm.Get("client_id") != "" && !chatGPTID.MatchString(r.PostForm.Get("client_id"))
+	}
+	if r.PostForm.Get("client_assertion_type") != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" {
+		return false
+	}
+	k := &b.keys
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if time.Now().After(k.until) {
+		k.set = nil
+		k.until = time.Now().Add(5 * time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "GET", chatGPTJWKS, nil)
+		if err != nil {
+			return false
+		}
+		res, err := b.client.Do(req)
+		if err != nil {
+			return false
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			return false
+		}
+		body, err := io.ReadAll(io.LimitReader(res.Body, 65537))
+		var set jose.JSONWebKeySet
+		if err != nil || len(body) > 65536 || json.Unmarshal(body, &set) != nil || len(set.Keys) == 0 {
+			return false
+		}
+		k.set = &set
+		k.until = time.Now().Add(5 * time.Minute)
+	}
+	if k.set == nil {
+		return false
+	}
+	*r = *r.WithContext(context.WithValue(r.Context(), assertionKeys{}, k.set))
+	return true
+}
 func (b *broker) token(w http.ResponseWriter, r *http.Request) {
-	if r.URL.RawQuery != "" || r.ParseForm() != nil || !unique(r.PostForm) || r.PostForm.Get("client_id") == "" || r.PostForm.Get("resource") != "" && r.PostForm.Get("resource") != b.cfg.base+"/mcp" {
+	if r.URL.RawQuery != "" || r.ParseForm() != nil || !unique(r.PostForm) || !b.prepareAssertion(r) || r.PostForm.Get("resource") != "" && r.PostForm.Get("resource") != b.cfg.base+"/mcp" {
 		bad(w)
 		return
 	}

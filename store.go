@@ -14,6 +14,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/go-jose/go-jose/v3"
 	"github.com/ory/fosite"
 	bolt "go.etcd.io/bbolt"
 )
@@ -187,14 +188,31 @@ func (s *store) update(ctx context.Context, fn func(context.Context) error) erro
 }
 func txFrom(ctx context.Context) *bolt.Tx { return ctx.Value(txKey{}).(*bolt.Tx) }
 func (s *store) GetClient(ctx context.Context, id string) (fosite.Client, error) {
+	if m := chatGPTID.FindStringSubmatch(id); m != nil {
+		keys, _ := ctx.Value(assertionKeys{}).(*jose.JSONWebKeySet)
+		return &fosite.DefaultOpenIDConnectClient{
+			DefaultClient:           &fosite.DefaultClient{ID: id, RedirectURIs: []string{"https://chatgpt.com/connector/oauth/" + m[1]}, Scopes: scopes, GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}},
+			TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlgorithm: "RS256", JSONWebKeys: keys,
+		}, nil
+	}
 	var c fosite.DefaultClient
 	err := s.read(txFrom(ctx), "client", id, &c)
 	return &c, err
 }
 
-// Only public clients using token_endpoint_auth_method=none are registered.
-func (*store) ClientAssertionJWTValid(context.Context, string) error          { return invalid }
-func (*store) SetClientAssertionJWT(context.Context, string, time.Time) error { return invalid }
+func (*store) ClientAssertionJWTValid(ctx context.Context, id string) error {
+	if txFrom(ctx).Bucket(bucket).Get(recordKey("assertion", id)) != nil {
+		return invalid
+	}
+	return nil
+}
+func (s *store) SetClientAssertionJWT(ctx context.Context, id string, exp time.Time) error {
+	ttl := time.Until(exp)
+	if ttl <= 0 || ttl > time.Hour {
+		return invalid
+	}
+	return s.put(txFrom(ctx), "assertion", id, true, ttl+time.Second)
+}
 func (s *store) load(ctx context.Context, kind, id string) (fosite.Requester, error) {
 	r := fosite.NewRequest()
 	r.Session = &fosite.DefaultSession{}
