@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -81,12 +82,56 @@ func openStore(cfg *providerConfig) (*store, error) {
 }
 func recordKey(kind, id string) []byte {
 	sum := sha256.Sum256([]byte(kind + ":" + id))
-	return sum[:]
+	return append([]byte(kind+":"), sum[:]...)
+}
+
+// Reserve capacity independently for public clients, short-lived codes and
+// authenticated grants. A family owns one access/refresh pair; rotation replaces
+// that pair atomically, and revocation only deletes records.
+func reserve(b *bolt.Bucket, kind string) error {
+	var limit int
+	switch kind {
+	case "client":
+		limit = 512
+	case "code":
+		limit = 128
+	case "family":
+		limit = 1024
+	case "spent":
+		limit = 4096
+	default:
+		return nil
+	}
+	prefix := []byte(kind + ":")
+	c := b.Cursor()
+	var oldest []byte
+	var expiry uint64
+	for k, v := c.Seek(prefix); bytes.HasPrefix(k, prefix); k, v = c.Next() {
+		limit--
+		if kind == "spent" {
+			if len(v) < 8 {
+				return invalid
+			}
+			if exp := binary.BigEndian.Uint64(v); oldest == nil || exp < expiry {
+				oldest = append(oldest[:0], k...)
+				expiry = exp
+			}
+		}
+	}
+	if limit > 0 {
+		return nil
+	}
+	// Evicted spent tokens are still invalid. Only the association used to
+	// revoke a family on replay has a bounded history.
+	if kind == "spent" {
+		return b.Delete(oldest)
+	}
+	return errors.New("OAuth storage limit")
 }
 func (s *store) put(tx *bolt.Tx, kind, id string, value any, ttl time.Duration) error {
 	b := tx.Bucket(bucket)
-	if b.Stats().KeyN >= 4096 {
-		return errors.New("OAuth storage limit")
+	if err := reserve(b, kind); err != nil {
+		return err
 	}
 	plain, err := json.Marshal(value)
 	if err != nil {
@@ -159,9 +204,6 @@ func (s *store) load(ctx context.Context, kind, id string) (fosite.Requester, er
 	if r.Session.GetSubject() == "" || !s.cfg.allowed[r.Session.GetUsername()] {
 		return nil, invalid
 	}
-	if txFrom(ctx).Bucket(bucket).Get(recordKey("revoked", r.ID)) != nil {
-		return nil, invalid
-	}
 	return r, nil
 }
 func (s *store) save(ctx context.Context, kind, id string, r fosite.Requester, ttl time.Duration) error {
@@ -197,7 +239,13 @@ func (s *store) GetAccessTokenSession(ctx context.Context, id string, _ fosite.S
 func (s *store) DeleteAccessTokenSession(ctx context.Context, id string) error {
 	return remove(ctx, "access", id)
 }
-func (s *store) CreateRefreshTokenSession(ctx context.Context, id, _ string, r fosite.Requester) error {
+
+type tokenPair struct{ Access, Refresh string }
+
+func (s *store) CreateRefreshTokenSession(ctx context.Context, id, access string, r fosite.Requester) error {
+	if err := s.put(txFrom(ctx), "family", r.GetID(), tokenPair{access, id}, refreshLife); err != nil {
+		return err
+	}
 	return s.save(ctx, "refresh", id, r, refreshLife)
 }
 func (s *store) GetRefreshTokenSession(ctx context.Context, id string, _ fosite.Session) (fosite.Requester, error) {
@@ -210,10 +258,24 @@ func (s *store) RotateRefreshToken(ctx context.Context, requestID, id string) er
 	if err := s.put(txFrom(ctx), "spent", id, requestID, refreshLife); err != nil {
 		return err
 	}
-	return remove(ctx, "refresh", id)
+	return s.RevokeRefreshToken(ctx, requestID)
 }
 func (s *store) RevokeRefreshToken(ctx context.Context, id string) error {
-	return s.put(txFrom(ctx), "revoked", id, true, refreshLife)
+	var pair tokenPair
+	err := s.read(txFrom(ctx), "family", id, &pair)
+	if errors.Is(err, fosite.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := remove(ctx, "access", pair.Access); err != nil {
+		return err
+	}
+	if err := remove(ctx, "refresh", pair.Refresh); err != nil {
+		return err
+	}
+	return remove(ctx, "family", id)
 }
 func (s *store) RevokeAccessToken(ctx context.Context, id string) error {
 	return s.RevokeRefreshToken(ctx, id)

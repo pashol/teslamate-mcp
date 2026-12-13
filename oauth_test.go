@@ -254,17 +254,22 @@ func TestRestartAndSwitch(t *testing.T) {
 	f.list(access, 200)
 	access, refresh = f.exchange(refresh)
 	f.b.db.Close()
-	old := f.cfg.allowed
 	f.cfg.allowed = map[string]bool{"other@example.org": true}
 	f.start(nil)
 	f.list(access, 401)
 	f.request("POST", "/token", refresh.Encode(), 400)
+}
+
+func TestIssuerSwitchAlone(t *testing.T) {
+	f := setupFlow(t)
+	access, refresh := f.exchange(f.authorize())
+	f.list(access, 200)
 	f.b.db.Close()
-	f.cfg.allowed = old
 	issuer := f.cfg.issuer
 	f.cfg.issuer = "https://other.example"
 	f.start(nil)
 	f.list(access, 401)
+	f.request("POST", "/token", refresh.Encode(), 400)
 	f.b.db.Close()
 	f.cfg.issuer = issuer
 	f.start(nil)

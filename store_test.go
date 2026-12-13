@@ -3,9 +3,37 @@ package main
 import (
 	"context"
 	bolt "go.etcd.io/bbolt"
+	"net/url"
+	"strconv"
 	"testing"
 	"time"
 )
+
+func TestRegistrationSaturation(t *testing.T) {
+	f := setupFlow(t)
+	_, refresh := f.exchange(f.authorize())
+	// Fill with real sealed rows over several commits, as public registration would.
+	full := false
+	for i := 0; i < 4200 && !full; i += 100 {
+		err := f.b.db.Update(func(tx *bolt.Tx) error {
+			for n := i; n < i+100; n++ {
+				if err := f.b.put(tx, "client", strconv.Itoa(n), "test", time.Hour); err != nil {
+					full = true
+					return nil // commit the rows that fit
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.request("POST", "/register", `{"redirect_uris":["`+redirect+`"]}`, 503)
+	access, next := f.exchange(refresh)
+	f.list(access, 200)
+	f.request("POST", "/revoke", url.Values{"client_id": {f.id}, "token": {next.Get("refresh_token")}}.Encode(), 200)
+	f.list(access, 401)
+}
 
 func TestCorruptRecord(t *testing.T) {
 	googleEnv(t)
