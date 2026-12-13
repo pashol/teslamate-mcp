@@ -30,20 +30,43 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
-@pytest.fixture
-def service():
+@pytest.fixture(params=[False, True], ids=["bearer", "oauth"])
+def service(request):
     if not IMAGE:
         pytest.skip("set MCP_TEST_IMAGE for Docker integration")
-    cid = docker("run", "-d", "--read-only", "-p", "127.0.0.1::8000",
+    options = []
+    if request.param:
+        options.extend(["--tmpfs", "/var/lib/teslamate-mcp:uid=10001,mode=0700"])
+        for key, value in {
+            "MCP_GOOGLE_CLIENT_ID": "dummy", "MCP_GOOGLE_CLIENT_SECRET": "dummy",
+            "MCP_GOOGLE_ALLOWED_EMAILS": "test@example.org",
+            "MCP_OAUTH_BASE_URL": "https://test.example.org",
+            "MCP_ALLOWED_ORIGINS": "https://test.example.org",
+            "MCP_OAUTH_SIGNING_KEY": "s"*40, "MCP_OAUTH_STORAGE_KEY": "A"*43+"=",
+            "MCP_OAUTH_STORAGE_DIR": "/var/lib/teslamate-mcp",
+        }.items():
+            options.extend(["-e", f"{key}={value}"])
+    cid = docker("run", "-d", "--read-only", *options, "-p", "127.0.0.1::8000",
                  "-e", f"MCP_BEARER_TOKEN={TOKEN}", "-e", "TESLAMATE_API_TOKEN=upstream",
                  "-e", "TESLAMATE_API_URL=http://127.0.0.1:8080", IMAGE)
     try:
         docker("exec", "-d", cid, "python", "-c", MOCK)
+        docker("exec", cid, "python", "-c", """
+import socket, time
+for _ in range(100):
+    try:
+        socket.create_connection(("127.0.0.1", 8080), timeout=1).close()
+        break
+    except OSError:
+        time.sleep(.05)
+else:
+    raise RuntimeError("mock upstream did not start")
+""")
         addr = docker("port", cid, "8000/tcp")
         with httpx.Client(base_url="http://" + addr, trust_env=False, headers={
             "Accept": "application/json, text/event-stream", "Authorization": "Bearer " + TOKEN
         }) as client:
-            for _ in range(100):
+            for _ in range(600):
                 try:
                     if client.get("/healthz").status_code == 200:
                         break
