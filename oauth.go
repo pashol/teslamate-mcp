@@ -32,11 +32,11 @@ var scopes = []string{"openid", "email", "offline_access", "https://www.googleap
 const browserCookie = "__Host-teslamate"
 
 type login struct {
-	ID, CSRF, Redirect, Issuer string
-	browser, nonce, verifier   string
-	expires                    time.Time
-	params                     url.Values
-	provider                   *providerConfig
+	ID, CSRF, Redirect, Issuer, Host string
+	browser, nonce, verifier         string
+	expires                          time.Time
+	params                           url.Values
+	provider                         *providerConfig
 }
 type broker struct {
 	keys chatGPTKeys
@@ -238,7 +238,8 @@ func (b *broker) authorize(w http.ResponseWriter, r *http.Request) {
 		bad(w)
 		return
 	}
-	p := login{ID: rand.Text(), CSRF: rand.Text(), Redirect: q.Get("redirect_uri"), Issuer: b.cfg.issuer, browser: rand.Text(), expires: time.Now().Add(10 * time.Minute), params: q}
+	p := login{ID: rand.Text(), CSRF: rand.Text(), Redirect: q.Get("redirect_uri"), Issuer: b.cfg.issuer,
+		Host: b.cfg.base + "/mcp", browser: rand.Text(), expires: time.Now().Add(10 * time.Minute), params: q}
 	if !b.remember(p.ID, p) {
 		http.Error(w, "Try later", 429)
 		return

@@ -132,6 +132,19 @@ func (f *flow) authorizeWith(redirect, scope string) url.Values {
 	if strings.Contains(page.Header().Get("Content-Security-Policy"), "form-action 'self';") {
 		f.t.Fatal("consent policy blocks cross-origin form redirects in Chromium")
 	}
+	for _, want := range []string{
+		"wants to read your TeslaMate data", "Vehicle status and battery health", "Charging history and current session",
+		"Drives, locations and history", publicBase + "/mcp", "viewport", "--md-sys-color-primary",
+		"prefers-color-scheme", "min-height:48px", `name="txn_id"`,
+	} {
+		if !strings.Contains(page.Body.String(), want) {
+			f.t.Fatalf("consent page is missing %q", want)
+		}
+	}
+	if strings.Contains(page.Body.String(), "http://") || strings.Contains(page.Body.String(), "https://cdn.") ||
+		strings.Contains(page.Body.String(), "<script") || strings.Contains(page.Body.String(), "@import") {
+		f.t.Fatal("consent page must not load external resources")
+	}
 	form := url.Values{"action": {"approve"}}
 	for _, m := range regexp.MustCompile(`name="(txn_id|csrf_token)" value="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1) {
 		form.Set(m[1], m[2])
