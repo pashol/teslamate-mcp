@@ -1,0 +1,91 @@
+"""Run with MCP_TEST_IMAGE=<local tag> pytest tests/test_contract.py."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+IMAGE = os.getenv("MCP_TEST_IMAGE")
+TOKEN = "test-only-" * 5
+MOCK = """
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import json
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        if self.path.endswith('/999'):
+            self.wfile.write(b'[' + b' ' * 4194304 + b']')
+        else:
+            self.wfile.write(json.dumps(dict(path=self.path, auth=self.headers.get('Authorization'))).encode())
+HTTPServer(('127.0.0.1',8080), Handler).serve_forever()
+"""
+
+
+def docker(*args):
+    return subprocess.check_output(["docker", *args], text=True).strip()
+
+
+@pytest.fixture
+def service():
+    if not IMAGE:
+        pytest.skip("set MCP_TEST_IMAGE for Docker integration")
+    cid = docker("run", "-d", "--read-only", "-p", "127.0.0.1::8000",
+                 "-e", f"MCP_BEARER_TOKEN={TOKEN}", "-e", "TESLAMATE_API_TOKEN=upstream",
+                 "-e", "TESLAMATE_API_URL=http://127.0.0.1:8080", IMAGE)
+    try:
+        docker("exec", "-d", cid, "python", "-c", MOCK)
+        addr = docker("port", cid, "8000/tcp")
+        with httpx.Client(base_url="http://" + addr, trust_env=False, headers={
+            "Accept": "application/json, text/event-stream", "Authorization": "Bearer " + TOKEN
+        }) as client:
+            for _ in range(100):
+                try:
+                    if client.get("/healthz").status_code == 200:
+                        break
+                except httpx.HTTPError:
+                    pass
+                time.sleep(.1)
+            else:
+                pytest.fail(docker("logs", cid))
+            yield client, cid
+    finally:
+        docker("rm", "-f", cid)
+
+
+def rpc(client, method, **params):
+    response = client.post("/mcp", json=dict(jsonrpc="2.0", id=1, method=method, params=params))
+    response.raise_for_status()
+    return response.json()["result"]
+
+
+def test_contract(service):
+    c, _ = service
+    assert c.post("/mcp", headers={"Origin": "https://bad.invalid"}).status_code == 403
+    assert c.post("/mcp", headers={"Authorization": "Bearer invalid"}).status_code == 401
+    assert c.post("/mcp", content=b"x" * 65537).status_code == 413
+    tools = rpc(c, "tools/list")["tools"]
+    assert len(tools) == 12
+    expected = json.loads(Path("tools.json").read_text())
+    assert {t["name"]: t for t in tools} == {t["name"]: t for t in expected}
+    for tool, path in zip(expected, [
+        "cars", "cars/1", "cars/1/status", "cars/1/battery-health", "cars/1/charges",
+        "cars/1/charges/current", "cars/1/charges/1", "cars/1/drives", "cars/1/drives/1",
+        "cars/1/updates", "globalsettings", "",
+    ], strict=True):
+        args = dict.fromkeys(tool["inputSchema"].get("required", []), 1)
+        result = rpc(c, "tools/call", name=tool["name"], arguments=args)
+        data = result["structuredContent"]
+        assert json.loads(result["content"][0]["text"]) == data
+        assert data["auth"] == "Bearer upstream"
+        url = urlsplit(data["path"])
+        assert url.path == "/api/v1/" + path
+        assert parse_qs(url.query) == ({"page": ["1"], "show": ["100"]}
+                                        if path.endswith(("charges", "drives")) else {})
+    for args in ({"page_size": 501}, {"start_date": "2026"}, {"car_id": True}):
+        assert rpc(c, "tools/call", name="list_drives", arguments={"car_id": 1, **args})["isError"]
+    assert rpc(c, "tools/call", name="get_car", arguments={"car_id": 999})["isError"]

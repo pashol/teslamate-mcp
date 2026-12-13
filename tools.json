@@ -1,0 +1,399 @@
+[
+  {
+    "name": "list_cars",
+    "description": "List logged cars and their TeslaMate IDs.",
+    "inputSchema": {
+      "properties": {},
+      "title": "list_carsArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_car",
+    "description": "Get one logged car.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_carArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_status",
+    "description": "Get last logged status; does not wake or contact the vehicle.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_statusArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_battery_health",
+    "description": "Get estimated battery health from logged data.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_battery_healthArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_charges",
+    "description": "List a page of charges, newest first. Use RFC3339 dates; increment page for more records.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "page": {
+          "default": 1,
+          "exclusiveMinimum": 0,
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Page Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "list_chargesArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_current_charge",
+    "description": "Get the current charging session from logged data.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_current_chargeArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_charge",
+    "description": "Get details of a charging session.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "charge_id": {
+          "exclusiveMinimum": 0,
+          "title": "Charge Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id",
+        "charge_id"
+      ],
+      "title": "get_chargeArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_drives",
+    "description": "List a page of drives, newest first. Increment page for more. RFC3339 dates; TeslaMate units.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        },
+        "min_distance": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Distance"
+        },
+        "max_distance": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Distance"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "page": {
+          "default": 1,
+          "exclusiveMinimum": 0,
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Page Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "list_drivesArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_drive",
+    "description": "Get details of a recorded drive.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        },
+        "drive_id": {
+          "exclusiveMinimum": 0,
+          "title": "Drive Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id",
+        "drive_id"
+      ],
+      "title": "get_driveArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_updates",
+    "description": "Get recorded vehicle software updates.",
+    "inputSchema": {
+      "properties": {
+        "car_id": {
+          "exclusiveMinimum": 0,
+          "title": "Car Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "car_id"
+      ],
+      "title": "get_updatesArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_global_settings",
+    "description": "Get TeslaMate settings, including configured units.",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_global_settingsArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_api_info",
+    "description": "Get TeslaMateAPI v1 information.",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_api_infoArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  }
+]
