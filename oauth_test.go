@@ -132,9 +132,12 @@ func (f *flow) authorizeWith(redirect, scope string) url.Values {
 	if strings.Contains(page.Header().Get("Content-Security-Policy"), "form-action 'self';") {
 		f.t.Fatal("consent policy blocks cross-origin form redirects in Chromium")
 	}
+	if !strings.Contains(page.Header().Get("Content-Security-Policy"), "style-src 'unsafe-inline'") {
+		f.t.Fatal("consent page inline styles are blocked by CSP")
+	}
 	for _, want := range []string{
-		"wants to read your TeslaMate data", "Vehicle status and battery health", "Charging history and current session",
-		"Drives, locations and history", publicBase + "/mcp", "viewport", "--md-sys-color-primary",
+		"wants access to your TeslaMate data", "Only continue if you started this.",
+		"chatgpt.com", "Continue with Google", publicBase + "/mcp", "viewport",
 		"prefers-color-scheme", "min-height:48px", `name="txn_id"`,
 	} {
 		if !strings.Contains(page.Body.String(), want) {

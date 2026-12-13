@@ -16,11 +16,11 @@ import (
 
 type identity struct{ Subject, Email string }
 type providerConfig struct {
-	base, issuer, id, secret, dir, signing string
-	key                                    []byte
-	allowed                                map[string]bool
-	oauth                                  oauth2.Config
-	verifier                               *oidc.IDTokenVerifier
+	base, issuer, id, secret, dir, signing, name string
+	key                                          []byte
+	allowed                                      map[string]bool
+	oauth                                        oauth2.Config
+	verifier                                     *oidc.IDTokenVerifier
 }
 
 func loadProvider() (*providerConfig, error) {
@@ -41,12 +41,12 @@ func loadProvider() (*providerConfig, error) {
 	prefix := "MCP_OIDC_"
 	switch mode {
 	case "google":
-		c.issuer = "https://accounts.google.com"
+		c.issuer, c.name = "https://accounts.google.com", "Google"
 		if get(prefix+"CLIENT_ID") == "" && get(prefix+"CLIENT_SECRET") == "" && get(prefix+"ALLOWED_EMAILS") == "" {
 			prefix = "MCP_GOOGLE_"
 		}
 	case "infomaniak":
-		c.issuer = "https://login.infomaniak.com"
+		c.issuer, c.name = "https://login.infomaniak.com", "Infomaniak"
 	case "oidc":
 		c.issuer = get("MCP_OIDC_ISSUER")
 	default:
@@ -59,6 +59,9 @@ func loadProvider() (*providerConfig, error) {
 	u, err := url.Parse(c.issuer)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.issuer, "?#") {
 		return nil, errors.New("invalid HTTPS OIDC issuer")
+	}
+	if c.name == "" {
+		c.name = u.Host
 	}
 	allowedBase := false
 	for _, v := range strings.Split(get("MCP_ALLOWED_ORIGINS"), ",") {

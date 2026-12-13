@@ -32,11 +32,11 @@ var scopes = []string{"openid", "email", "offline_access", "https://www.googleap
 const browserCookie = "__Host-teslamate"
 
 type login struct {
-	ID, CSRF, Redirect, Issuer, Host string
-	browser, nonce, verifier         string
-	expires                          time.Time
-	params                           url.Values
-	provider                         *providerConfig
+	ID, CSRF, Redirect, Issuer, Host, Client, RedirectHost string
+	browser, nonce, verifier                               string
+	expires                                                time.Time
+	params                                                 url.Values
+	provider                                               *providerConfig
 }
 type broker struct {
 	keys chatGPTKeys
@@ -109,7 +109,11 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	// Chromium applies form-action to the redirect to the HTTPS identity provider too.
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; form-action 'self' https:; base-uri 'none'")
+	csp := "default-src 'none'; frame-ancestors 'none'; form-action 'self' https:; base-uri 'none'"
+	if path == "/consent" { // inline styles only; no scripts or external resources
+		csp = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https:; base-uri 'none'"
+	}
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.Body != nil {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
@@ -238,8 +242,18 @@ func (b *broker) authorize(w http.ResponseWriter, r *http.Request) {
 		bad(w)
 		return
 	}
-	p := login{ID: rand.Text(), CSRF: rand.Text(), Redirect: q.Get("redirect_uri"), Issuer: b.cfg.issuer,
-		Host: b.cfg.base + "/mcp", browser: rand.Text(), expires: time.Now().Add(10 * time.Minute), params: q}
+	clientName := "An app"
+	if chatGPTID.MatchString(q.Get("client_id")) {
+		clientName = "ChatGPT"
+	}
+	providerName := b.cfg.name
+	if providerName == "" {
+		providerName = "your identity provider"
+	}
+	redirectHost, _ := url.Parse(q.Get("redirect_uri"))
+	p := login{ID: rand.Text(), CSRF: rand.Text(), Redirect: q.Get("redirect_uri"), Issuer: providerName, Client: clientName,
+		RedirectHost: redirectHost.Hostname(),
+		Host:         b.cfg.base + "/mcp", browser: rand.Text(), expires: time.Now().Add(10 * time.Minute), params: q}
 	if !b.remember(p.ID, p) {
 		http.Error(w, "Try later", 429)
 		return

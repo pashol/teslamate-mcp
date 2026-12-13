@@ -4,35 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Connect to TeslaMate</title>
+<title>Sign in to TeslaMate</title>
 <style>
   :root{
-    --md-sys-color-primary:#4F634F;
-    --md-sys-color-on-primary:#FFFFFF;
-    --md-sys-color-primary-container:#D5E8D4;
-    --md-sys-color-on-primary-container:#0C2013;
-    --md-sys-color-background:#F7FAF7;
-    --md-sys-color-surface:#FFFFFF;
-    --md-sys-color-on-surface:#171D19;
-    --md-sys-color-on-surface-variant:#444940;
-    --md-sys-color-surface-container-high:#E9EFE9;
-    --md-sys-color-outline:#74796F;
-    --md-sys-color-outline-variant:#C4C8BE;
+    --bg:#EDF0F6;
+    --card:#FFFFFF;
+    --ink:#101828;
+    --muted:#52607A;
+    --faint:#667085;
+    --line:#E4E7EC;
+    --blue:#2447C5;
+    --blue-hover:#1D3AA3;
+    --code-bg:#EEF2F7;
     color-scheme:light;
   }
   @media (prefers-color-scheme:dark){
     :root{
-      --md-sys-color-primary:#ABCBA8;
-      --md-sys-color-on-primary:#17351E;
-      --md-sys-color-primary-container:#2C4A32;
-      --md-sys-color-on-primary-container:#D5E8D4;
-      --md-sys-color-background:#0F1511;
-      --md-sys-color-surface:#171D19;
-      --md-sys-color-on-surface:#DFE4DC;
-      --md-sys-color-on-surface-variant:#BFC5BB;
-      --md-sys-color-surface-container-high:#232A24;
-      --md-sys-color-outline:#8E9389;
-      --md-sys-color-outline-variant:#44483F;
+      --bg:#0D1117;
+      --card:#161B22;
+      --ink:#E6EDF3;
+      --muted:#9AA7B4;
+      --faint:#8B98A5;
+      --line:#30363D;
+      --blue:#2F5BDB;
+      --blue-hover:#3B6CE8;
+      --code-bg:#21262D;
       color-scheme:dark;
     }
   }
@@ -42,122 +38,81 @@
     min-height:100dvh;
     display:grid;
     place-items:center;
-    padding:20px 16px calc(20px + env(safe-area-inset-bottom));
-    background:var(--md-sys-color-background);
-    color:var(--md-sys-color-on-surface);
+    padding:24px 16px calc(24px + env(safe-area-inset-bottom));
+    background:var(--bg);
+    color:var(--ink);
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     font-size:1rem;
     line-height:1.5;
     -webkit-font-smoothing:antialiased;
   }
   main{
-    width:min(100%,460px);
-    padding:28px 24px 24px;
-    background:var(--md-sys-color-surface);
-    border:1px solid var(--md-sys-color-outline-variant);
-    border-radius:28px;
-    box-shadow:0 1px 2px rgb(0 0 0/.08),0 12px 32px rgb(0 0 0/.08);
+    width:min(100%,430px);
+    padding:34px 36px 28px;
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:14px;
+    box-shadow:0 12px 32px rgb(16 24 40/.10);
   }
-  .brand{
-    display:flex;
-    align-items:center;
-    gap:12px;
-    margin-bottom:24px;
+  .eyebrow{
+    margin:0 0 8px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.72rem;
+    font-weight:650;
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    color:var(--muted);
   }
-  .mark{
-    display:grid;
-    place-items:center;
-    width:48px;
-    height:48px;
-    flex:0 0 auto;
-    border-radius:16px;
-    background:var(--md-sys-color-primary-container);
-    color:var(--md-sys-color-on-primary-container);
-    font-size:1.25rem;
-    font-weight:700;
-  }
-  .brand-name{font-size:1.125rem;font-weight:650;line-height:1.25}
-  .brand-sub{font-size:.875rem;color:var(--md-sys-color-on-surface-variant)}
   h1{
-    margin:0 0 10px;
-    font-size:1.5rem;
-    line-height:1.33;
-    font-weight:600;
+    margin:0 0 16px;
+    font-family:Georgia,"Times New Roman",Times,serif;
+    font-size:1.9rem;
+    line-height:1.15;
+    font-weight:700;
     letter-spacing:-.01em;
   }
-  .lede{margin:0 0 22px;color:var(--md-sys-color-on-surface-variant)}
-  h2{
-    margin:0 0 10px;
-    font-size:.875rem;
-    font-weight:650;
-    letter-spacing:.02em;
+  p{margin:0 0 6px;color:var(--muted)}
+  p strong{color:var(--ink)}
+  code{
+    padding:1px 5px;
+    border-radius:5px;
+    background:var(--code-bg);
+    color:var(--ink);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.92em;
   }
-  ul{
-    list-style:none;
-    margin:0 0 22px;
-    padding:0;
-    border:1px solid var(--md-sys-color-outline-variant);
-    border-radius:16px;
-    overflow:hidden;
-  }
-  li{
-    display:flex;
-    gap:12px;
-    align-items:flex-start;
-    padding:13px 16px;
-    background:var(--md-sys-color-surface-container-high);
-  }
-  li+li{border-top:1px solid var(--md-sys-color-outline-variant)}
-  li::before{
-    content:"✓";
-    display:grid;
-    place-items:center;
-    width:24px;
-    height:24px;
-    flex:0 0 auto;
-    margin-top:1px;
-    border-radius:999px;
-    background:var(--md-sys-color-primary-container);
-    color:var(--md-sys-color-on-primary-container);
-    font-size:.875rem;
-    font-weight:700;
-  }
-  .details{
-    display:grid;
-    gap:12px;
-    margin:0 0 24px;
-    padding:16px;
-    border-radius:16px;
-    background:var(--md-sys-color-surface-container-high);
-  }
-  .details dt{font-size:.75rem;font-weight:650;letter-spacing:.04em;color:var(--md-sys-color-on-surface-variant)}
-  .details dd{
-    margin:2px 0 0;
-    overflow-wrap:anywhere;
-    font-size:.875rem;
-  }
-  .actions{display:grid;gap:10px}
+  .scope{margin-top:14px;font-size:.92rem;color:var(--faint)}
+  form{margin-top:24px}
   button{
     width:100%;
     min-height:48px;
-    padding:0 24px;
+    padding:0 20px;
     border:0;
-    border-radius:999px;
+    border-radius:10px;
     font:inherit;
     font-weight:650;
     cursor:pointer;
   }
-  button:focus-visible{outline:3px solid var(--md-sys-color-primary);outline-offset:2px}
-  .approve{background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
-  .approve:hover{filter:brightness(1.05)}
-  .deny{background:transparent;color:var(--md-sys-color-primary)}
-  .deny:hover{background:var(--md-sys-color-surface-container-high)}
-  .note{margin:16px 2px 0;font-size:.875rem;color:var(--md-sys-color-on-surface-variant)}
-  @media (min-width:560px){
-    main{padding:32px 32px 28px}
-    .actions{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
-    .approve{order:2}
-    .deny{order:1}
+  button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  .approve{background:var(--blue);color:#fff}
+  .approve:hover{background:var(--blue-hover)}
+  .deny{
+    margin-top:6px;
+    background:transparent;
+    color:var(--muted);
+    font-weight:550;
+  }
+  .deny:hover{color:var(--ink);text-decoration:underline}
+  .endpoint{
+    margin:18px 0 0;
+    text-align:center;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.72rem;
+    color:var(--faint);
+    overflow-wrap:anywhere;
+  }
+  @media (max-width:480px){
+    main{padding:28px 22px 24px}
   }
   @media (prefers-reduced-motion:reduce){
     *{transition:none!important}
@@ -166,45 +121,21 @@
 </head>
 <body>
 <main aria-labelledby="title">
-  <div class="brand">
-    <div class="mark" aria-hidden="true">T</div>
-    <div>
-      <div class="brand-name">TeslaMate</div>
-      <div class="brand-sub">Read-only access</div>
-    </div>
-  </div>
-
-  <h1 id="title">An app wants to read your TeslaMate data</h1>
-  <p class="lede">It can access the logged data below. It cannot start or control your vehicle.</p>
-
-  <h2>Available after connecting</h2>
-  <ul>
-    <li>Vehicle status and battery health</li>
-    <li>Charging history and current session</li>
-    <li>Drives, locations and history</li>
-  </ul>
-
-  <dl class="details">
-    <div>
-      <dt>Data endpoint</dt>
-      <dd>{{.Host}}</dd>
-    </div>
-    <div>
-      <dt>Will return to</dt>
-      <dd>{{.Redirect}}</dd>
-    </div>
-  </dl>
+  <p class="eyebrow">Sign in</p>
+  <h1 id="title">TeslaMate</h1>
+  <p><strong>{{.Client}}</strong> wants access to your TeslaMate data.</p>
+  <p>After login you will be sent to <code>{{.RedirectHost}}</code>.</p>
+  <p><strong>Only continue if you started this.</strong></p>
+  <p class="scope">Read-only access: vehicle status, battery health, charging and trip history. Your vehicle cannot be started or controlled.</p>
 
   <form method="post">
     <input type="hidden" name="txn_id" value="{{.ID}}">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <div class="actions">
-      <button class="approve" name="action" value="approve" type="submit">Continue with {{.Issuer}}</button>
-      <button class="deny" name="action" value="deny" type="submit">Cancel</button>
-    </div>
+    <button class="approve" name="action" value="approve" type="submit">Continue with {{.Issuer}} →</button>
+    <button class="deny" name="action" value="deny" type="submit">Cancel</button>
   </form>
 
-  <p class="note">Continue only if you started this connection.</p>
+  <p class="endpoint">{{.Host}}</p>
 </main>
 </body>
 </html>
