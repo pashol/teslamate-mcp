@@ -200,16 +200,23 @@ type chargingGroup struct {
 	AvgPowerKW         *float64 `json:"avg_power_kw"`
 	CostPerKWh         *float64 `json:"cost_per_kwh"`
 	MissingEnergyCount int      `json:"missing_energy_count"`
+	MissingCostCount   int      `json:"missing_cost_count"`
+	MissingUsedCount   int      `json:"missing_used_count"`
 
 	addedDurationMin int
+	// pairedCost/pairedAdded sum only charges that carry both a recorded
+	// cost and recorded added energy, so cost_per_kwh never mixes a cost
+	// whose energy is excluded (or vice versa).
+	pairedCost  float64
+	pairedAdded float64
 }
 
 func (g *chargingGroup) finalize() {
 	if g.EnergyAddedKWh > 0 && g.addedDurationMin > 0 {
 		g.AvgPowerKW = floatPtr(g.EnergyAddedKWh / (float64(g.addedDurationMin) / 60))
 	}
-	if g.EnergyAddedKWh > 0 {
-		g.CostPerKWh = floatPtr(g.Cost / g.EnergyAddedKWh)
+	if g.pairedAdded > 0 {
+		g.CostPerKWh = floatPtr(g.pairedCost / g.pairedAdded)
 	}
 }
 
@@ -248,9 +255,17 @@ func chargingStatistics(ctx context.Context, cfg Config, cl *http.Client, raw js
 		}
 		if r.ChargeEnergyUsed != nil {
 			g.EnergyUsedKWh += *r.ChargeEnergyUsed
+		} else {
+			g.MissingUsedCount++
 		}
 		if r.Cost != nil {
 			g.Cost += *r.Cost
+		} else {
+			g.MissingCostCount++
+		}
+		if r.ChargeEnergyAdded != nil && r.Cost != nil {
+			g.pairedAdded += *r.ChargeEnergyAdded
+			g.pairedCost += *r.Cost
 		}
 	}
 	for _, r := range records {

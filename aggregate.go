@@ -128,6 +128,27 @@ func (q historyQuery) values(page, size int) url.Values {
 	return v
 }
 
+// hasDataEnvelope reports whether b is an object whose "data" object carries
+// the given key. Upstream serializes an empty history as e.g. "drives":null
+// (key present, value null), so presence — not a non-null value — is checked:
+// a missing envelope must error instead of fabricating empty statistics.
+func hasDataEnvelope(b []byte, key string) bool {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil {
+		return false
+	}
+	data, ok := top["data"]
+	if !ok {
+		return false
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(data, &obj) != nil {
+		return false
+	}
+	_, ok = obj[key]
+	return ok
+}
+
 func hasUpstreamError(b []byte) bool {
 	var probe struct {
 		Error json.RawMessage `json:"error"`
@@ -146,6 +167,9 @@ func collectDrives(ctx context.Context, cfg Config, cl *http.Client, carID int, 
 		}
 		if hasUpstreamError(b) {
 			return nil, mcUnits{}, failure("TeslaMateAPI reported an application error")
+		}
+		if !hasDataEnvelope(b, "drives") {
+			return nil, mcUnits{}, failure("TeslaMateAPI returned invalid JSON")
 		}
 		var parsed struct {
 			Data struct {
@@ -181,6 +205,9 @@ func collectCharges(ctx context.Context, cfg Config, cl *http.Client, carID int,
 		}
 		if hasUpstreamError(b) {
 			return nil, mcUnits{}, failure("TeslaMateAPI reported an application error")
+		}
+		if !hasDataEnvelope(b, "charges") {
+			return nil, mcUnits{}, failure("TeslaMateAPI returned invalid JSON")
 		}
 		var parsed struct {
 			Data struct {

@@ -14,12 +14,19 @@ TOKEN = "test-only-" * 5
 MOCK = """
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import json
+from urllib.parse import parse_qs, urlsplit
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
         if self.path.endswith('/999'):
             self.wfile.write(b'[' + b' ' * 4194304 + b']')
+        elif parse_qs(urlsplit(self.path).query).get('show') == ['500']:
+            # Aggregate collectors request show=500 and require a realistic
+            # data envelope; raw tools (show=100) use the generic shape below.
+            key = 'drives' if urlsplit(self.path).path.endswith('/drives') else 'charges'
+            body = {'data': {key: [], 'units': {'unit_of_length': 'km', 'unit_of_temperature': 'C'}}}
+            self.wfile.write(json.dumps(body).encode())
         else:
             self.wfile.write(json.dumps(dict(path=self.path, auth=self.headers.get('Authorization'))).encode())
 HTTPServer(('127.0.0.1',8080), Handler).serve_forever()

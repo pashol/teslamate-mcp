@@ -136,6 +136,53 @@ func TestCollectDrivesCompressedRejected(t *testing.T) {
 	}
 }
 
+func TestCollectMissingDataEnvelope(t *testing.T) {
+	for _, tc := range []struct{ name, body, kind string }{
+		{"drives empty data object", `{"data":{}}`, "drives"},
+		{"drives top-level null list", `{"drives":null}`, "drives"},
+		{"charges empty data object", `{"data":{}}`, "charges"},
+		{"charges top-level null list", `{"charges":null}`, "charges"},
+		{"proxy junk body", `{"path":"/x","auth":"Bearer y"}`, "drives"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(tc.body))
+			}))
+			defer s.Close()
+			cfg := Config{base: s.URL}
+			var fail *mcp.CallToolResult
+			var n int
+			if tc.kind == "drives" {
+				var recs []driveRecord
+				recs, _, fail = collectDrives(context.Background(), cfg, client(), 1, historyQuery{})
+				n = len(recs)
+			} else {
+				var recs []chargeRecord
+				recs, _, fail = collectCharges(context.Background(), cfg, client(), 1, historyQuery{})
+				n = len(recs)
+			}
+			if fail == nil || !fail.IsError || n != 0 {
+				t.Fatalf("fail=%v records=%d want sanitized error, no fabricated empty success", fail, n)
+			}
+		})
+	}
+}
+
+func TestCollectDrivesNullListIsLegitimateEmpty(t *testing.T) {
+	// Upstream serializes an empty range as "drives":null with data present.
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"car":{"car_id":1},"drives":null,"units":{"unit_of_length":"km","unit_of_temperature":"C"}}}`))
+	}))
+	defer s.Close()
+	records, units, fail := collectDrives(context.Background(), Config{base: s.URL}, client(), 1, historyQuery{})
+	if fail != nil {
+		t.Fatal(resultText(fail))
+	}
+	if len(records) != 0 || units.Length != "km" {
+		t.Fatalf("records=%d units=%+v want legit empty success", len(records), units)
+	}
+}
+
 func TestCollectDrivesApplicationError(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"error":"private failure"}`))

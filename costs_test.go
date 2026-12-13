@@ -68,6 +68,37 @@ func TestCostPerDistanceMiles(t *testing.T) {
 	}
 }
 
+const costNullChargesJSON = `{"data":{"charges":[
+{"charge_id":1,"start_date":"2026-01-05T20:00:00+01:00","end_date":"2026-01-05T22:00:00+01:00","address":"Home","charge_energy_added":150,"charge_energy_used":160,"cost":null,"duration_min":120}
+],"units":{"unit_of_length":"km","unit_of_temperature":"C"}}}`
+
+func TestCostPerDistanceNullCosts(t *testing.T) {
+	s := fakeHistoryServer(t, costDrivesJSON, costNullChargesJSON)
+	defer s.Close()
+
+	result := costPerDistance(context.Background(), Config{base: s.URL}, client(), json.RawMessage(`{"car_id":1}`))
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", resultText(result))
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(resultText(result)), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["cost_per_100"] != nil {
+		t.Fatalf("cost_per_100=%v want null when no charge has a recorded cost", fields["cost_per_100"])
+	}
+	if fields["missing_cost_count"] != 1.0 || fields["charges"] != 1.0 || fields["drives"] != 1.0 {
+		t.Fatalf("fields=%v want missing_cost_count/charges/drives = 1/1/1", fields)
+	}
+}
+
+func TestCostPerDistanceInvalidGroupBy(t *testing.T) {
+	result := costPerDistance(context.Background(), Config{base: "http://unused.invalid"}, client(), json.RawMessage(`{"car_id":1,"group_by":"quarter"}`))
+	if !result.IsError {
+		t.Fatal("expected error for invalid group_by")
+	}
+}
+
 func TestCostPerDistanceZeroDistance(t *testing.T) {
 	s := fakeHistoryServer(t, costZeroDrivesJSON, costChargesJSON)
 	defer s.Close()

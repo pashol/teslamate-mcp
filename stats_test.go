@@ -117,6 +117,44 @@ func TestDrivingStatisticsInvalidGroupBy(t *testing.T) {
 	}
 }
 
+const nullCostChargesJSON = `{"data":{"charges":[
+{"charge_id":1,"start_date":"2026-01-05T20:00:00+01:00","end_date":"2026-01-05T22:00:00+01:00","address":"Home","charge_energy_added":20,"charge_energy_used":21,"cost":null,"duration_min":120},
+{"charge_id":2,"start_date":"2026-01-20T20:00:00+01:00","end_date":"2026-01-20T21:00:00+01:00","address":"Home","charge_energy_added":10,"charge_energy_used":null,"cost":2.5,"duration_min":60},
+{"charge_id":3,"start_date":"2026-01-25T20:00:00+01:00","end_date":"2026-01-25T20:30:00+01:00","address":"Office","charge_energy_added":null,"charge_energy_used":5,"cost":5,"duration_min":30}
+],"units":{"unit_of_length":"km","unit_of_temperature":"C"}}}`
+
+func TestChargingStatisticsNullCostPairing(t *testing.T) {
+	s := fakeHistoryServer(t, statsDrivesJSON, nullCostChargesJSON)
+	defer s.Close()
+
+	result := chargingStatistics(context.Background(), Config{base: s.URL}, client(), json.RawMessage(`{"car_id":1,"group_by":"total"}`))
+	if result.IsError {
+		t.Fatalf("unexpected error: %s", resultText(result))
+	}
+	var totals struct {
+		Charges            int      `json:"charges"`
+		EnergyAdded        float64  `json:"energy_added_kwh"`
+		EnergyUsed         float64  `json:"energy_used_kwh"`
+		Cost               float64  `json:"cost"`
+		CostPerKWh         *float64 `json:"cost_per_kwh"`
+		MissingEnergyCount int      `json:"missing_energy_count"`
+		MissingCostCount   int      `json:"missing_cost_count"`
+		MissingUsedCount   int      `json:"missing_used_count"`
+	}
+	if err := json.Unmarshal(structuredField(t, result.StructuredContent, "totals"), &totals); err != nil {
+		t.Fatal(err)
+	}
+	if totals.Charges != 3 || totals.EnergyAdded != 30 || totals.EnergyUsed != 26 || totals.Cost != 7.5 {
+		t.Fatalf("totals=%+v", totals)
+	}
+	if totals.CostPerKWh == nil || *totals.CostPerKWh != 0.25 {
+		t.Fatalf("cost_per_kwh=%v want paired 0.25 (only charge with both added+cost: 2.5/10)", totals.CostPerKWh)
+	}
+	if totals.MissingEnergyCount != 1 || totals.MissingCostCount != 1 || totals.MissingUsedCount != 1 {
+		t.Fatalf("missing counts e/c/u = %d/%d/%d want 1/1/1", totals.MissingEnergyCount, totals.MissingCostCount, totals.MissingUsedCount)
+	}
+}
+
 func TestChargingStatisticsSumsAndByAddress(t *testing.T) {
 	s := fakeHistoryServer(t, statsDrivesJSON, statsChargesJSON)
 	defer s.Close()
