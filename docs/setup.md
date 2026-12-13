@@ -17,6 +17,27 @@ This guide documents setup; reading it does not deploy anything.
 
 ## 2. Bearer-only setup
 
+The Docker image starts a Go server for bearer-only deployments. Any nonempty
+Google or OAuth setting selects the Python service instead, including its
+configuration checks. Only one server runs. Keep the same OAuth volume and keys;
+no session conversion is needed. Installing OAuth dependencies alone does not
+select Python. For existing Compose files, remove any `command: python ...`
+override and use `["CMD", "teslamate-mcp", "healthcheck"]` or the image's own
+health check. To roll back, restore the previous image digest and its health check
+or temporarily use `command: ["python", "-m", "teslamate_mcp"]` on the new image.
+
+Local Docker comparison (median of three fresh containers, RSS after 60 seconds,
+peak cgroup memory through 100 sequential `get_status` calls to a separate mock
+container, periodic health checks disabled):
+
+| Mode | Idle RSS before → after | Peak before → after |
+| --- | --- | --- |
+| Bearer | 60.1 → 9.0 MiB | 61.5 → 10.2 MiB |
+| Google OAuth configured, bearer calls | 88.0 → 87.3 MiB | 92.6 → 92.2 MiB |
+
+OAuth differences are within run-to-run variation. These small responses do not
+predict memory use during large history queries.
+
 Already working? Stop here unless you specifically want to enable Google OAuth.
 Do not add Google settings, change the build argument, or mount OAuth storage.
 

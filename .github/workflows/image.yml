@@ -16,6 +16,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify both runtimes before publishing
+        run: |
+          go test -race ./...
+          python -m pip install '.[test,oauth]'
+          docker build --build-arg INSTALL_OAUTH=true -t teslamate-contract .
+          MCP_TEST_IMAGE=teslamate-contract python -m pytest -q
       - name: Set image name
         id: image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"

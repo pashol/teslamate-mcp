@@ -1,4 +1,9 @@
 *
+!go.mod
+!go.sum
+!main.go
+!tools.go
+!tools.json
 !pyproject.toml
 !src/
 !src/**

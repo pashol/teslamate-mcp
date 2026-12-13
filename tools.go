@@ -20,8 +20,8 @@ type arguments struct {
 	Car      int      `json:"car_id"`
 	Drive    int      `json:"drive_id"`
 	Charge   int      `json:"charge_id"`
-	Page     int      `json:"page"`
-	Size     int      `json:"page_size"`
+	Page     *int     `json:"page"`
+	Size     *int     `json:"page_size"`
 	Location *string  `json:"location"`
 	Min      *float64 `json:"min_distance"`
 	Max      *float64 `json:"max_distance"`
@@ -30,7 +30,8 @@ type arguments struct {
 }
 
 func route(name string, raw []byte) (string, error) {
-	a := arguments{Page: 1, Size: 100}
+	page, size := 1, 100
+	a := arguments{Page: &page, Size: &size}
 	invalid := errors.New("invalid tool arguments")
 	if len(raw) > 0 && json.Unmarshal(raw, &a) != nil {
 		return "", invalid
@@ -68,10 +69,10 @@ func route(name string, raw []byte) (string, error) {
 			return car + "/drives/" + strconv.Itoa(a.Drive), nil
 		}
 	case "list_charges", "list_drives":
-		if a.Page <= 0 || a.Size <= 0 || a.Size > 500 {
+		if a.Page == nil || a.Size == nil || page <= 0 || size <= 0 || size > 500 {
 			return "", invalid
 		}
-		q := url.Values{"page": {strconv.Itoa(a.Page)}, "show": {strconv.Itoa(a.Size)}}
+		q := url.Values{"page": {strconv.Itoa(page)}, "show": {strconv.Itoa(size)}}
 		if a.Location != nil {
 			q.Set("location", *a.Location)
 		}
@@ -106,7 +107,11 @@ func route(name string, raw []byte) (string, error) {
 				if *d < 0 {
 					return "", invalid
 				}
-				q.Set(k, strconv.FormatFloat(*d, 'f', -1, 64))
+				value := strconv.FormatFloat(*d, 'f', -1, 64)
+				if !strings.Contains(value, ".") {
+					value += ".0"
+				}
+				q.Set(k, value)
 			}
 		}
 		return car + "/drives?" + q.Encode(), nil

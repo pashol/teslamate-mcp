@@ -25,7 +25,7 @@ services:
     cpus: 1.0
     pids_limit: 100
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"]
+      test: ["CMD", "teslamate-mcp", "healthcheck"]
       interval: 30s
       timeout: 5s
       start_period: 15s

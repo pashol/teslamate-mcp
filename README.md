@@ -193,6 +193,17 @@ and tool call are required after deployment.
 
 ## Development
 
+Docker runs Go for bearer-only mode and Python for Google OAuth. See
+[runtime selection and memory measurements](docs/setup.md#2-bearer-only-setup).
+Keep `tools.json` in sync with the Python `tools/list` response; the Go server
+embeds it. Run the Docker contract tests for both modes with:
+
+```sh
+go test -race ./...
+docker build --build-arg INSTALL_OAUTH=true -t teslamate-contract .
+MCP_TEST_IMAGE=teslamate-contract .venv/bin/python -m pytest -q
+```
+
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -e '.[test,oauth]'

@@ -86,6 +86,14 @@ def rpc(client, method, **params):
     return response.json()["result"]
 
 
+def test_runtime(service, request):
+    _, cid = service
+    assert docker("exec", cid, "id", "-u") == "10001"
+    assert docker("exec", cid, "cat", "/proc/1/comm") == (
+        "python" if request.node.callspec.params["service"] else "teslamate-mcp")
+    docker("exec", cid, "teslamate-mcp", "healthcheck")
+
+
 def test_contract(service):
     c, _ = service
     assert c.post("/mcp", headers={"Origin": "https://bad.invalid"}).status_code == 403
@@ -109,6 +117,14 @@ def test_contract(service):
         assert url.path == "/api/v1/" + path
         assert parse_qs(url.query) == ({"page": ["1"], "show": ["100"]}
                                         if path.endswith(("charges", "drives")) else {})
-    for args in ({"page_size": 501}, {"start_date": "2026"}, {"car_id": True}):
+    filtered = rpc(c, "tools/call", name="list_drives", arguments={
+        "car_id": 1, "min_distance": 2, "max_distance": 10, "location": "Home",
+        "start_date": "2026-01-01T01:00:00+01:00", "page": 2,
+    })
+    assert parse_qs(urlsplit(filtered["structuredContent"]["path"]).query) == {
+        "minDistance": ["2.0"], "maxDistance": ["10.0"], "location": ["Home"],
+        "startDate": ["2026-01-01T00:00:00Z"], "page": ["2"], "show": ["100"],
+    }
+    for args in ({"page_size": 501}, {"page": None}, {"start_date": "2026"}, {"car_id": True}):
         assert rpc(c, "tools/call", name="list_drives", arguments={"car_id": 1, **args})["isError"]
     assert rpc(c, "tools/call", name="get_car", arguments={"car_id": 999})["isError"]
