@@ -7,6 +7,7 @@ dist/
 .env
 *.env
 !.env.example
+s.txt
 .superpowers/
 
 # Local deployment records and working notes must not enter the public repository.
