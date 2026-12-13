@@ -58,6 +58,12 @@ func newBroker(ctx context.Context, cfg *providerConfig) (*broker, error) {
 	config.TokenURL = cfg.base + "/token"
 	strategy := compose.NewOAuth2HMACStrategy(config)
 	server := compose.Compose(config, s, strategy, compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory, compose.OAuth2PKCEFactory, compose.OAuth2TokenRevocationFactory)
+	config.ClientAuthenticationStrategy = func(ctx context.Context, r *http.Request, form url.Values) (fosite.Client, error) {
+		if c, ok := ctx.Value(authenticatedClient{}).(fosite.Client); ok {
+			return c, nil
+		}
+		return server.(*fosite.Fosite).DefaultClientAuthenticationStrategy(ctx, r, form)
+	}
 	return &broker{store: s, server: server, strategy: strategy, client: client(), pending: map[string]login{}, registrations: rate.NewLimiter(rate.Every(time.Minute), 12)}, nil
 }
 func (b *broker) valid(ctx context.Context, token string) bool {
@@ -335,6 +341,7 @@ var chatGPTID = regexp.MustCompile(`^https://chatgpt\.com/oauth/([A-Za-z0-9_-]{1
 const chatGPTJWKS = "https://chatgpt.com/oauth/jwks.json"
 
 type assertionKeys struct{}
+type authenticatedClient struct{}
 type chatGPTKeys struct {
 	mu    sync.Mutex
 	set   *jose.JSONWebKeySet
@@ -381,7 +388,19 @@ func (b *broker) prepareAssertion(r *http.Request) bool {
 	if k.set == nil {
 		return false
 	}
-	*r = *r.WithContext(context.WithValue(r.Context(), assertionKeys{}, k.set))
+	// Commit a verified assertion's single-use ID independently of the grant.
+	// A failed code exchange must not roll back replay protection.
+	ctx := context.WithValue(r.Context(), assertionKeys{}, k.set)
+	var c fosite.Client
+	err := b.update(ctx, func(ctx context.Context) error {
+		var err error
+		c, err = b.server.(*fosite.Fosite).DefaultClientAuthenticationStrategy(ctx, r, r.PostForm)
+		return err
+	})
+	if err != nil {
+		return false
+	}
+	*r = *r.WithContext(context.WithValue(r.Context(), authenticatedClient{}, c))
 	return true
 }
 func (b *broker) token(w http.ResponseWriter, r *http.Request) {
