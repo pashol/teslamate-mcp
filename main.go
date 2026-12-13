@@ -6,11 +6,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +23,65 @@ import (
 
 //go:embed tools.json
 var definitions []byte
+
+// Set at image build time via -ldflags "-X main.version=... -X main.commit=...".
+var version = "dev"
+var commit string
+
+func resolveVersion(v, c string, info *debug.BuildInfo) (string, string) {
+	rev := strings.TrimSpace(c)
+	dirty := false
+	if info != nil {
+		if (v == "" || v == "dev") && info.Main.Version != "" && info.Main.Version != "(devel)" {
+			v = info.Main.Version
+		}
+		if rev == "" {
+			for _, s := range info.Settings {
+				switch s.Key {
+				case "vcs.revision":
+					rev = s.Value
+				case "vcs.modified":
+					dirty = s.Value == "true"
+				}
+			}
+		}
+	}
+	if v == "" {
+		v = "dev"
+	}
+	v = strings.Join(strings.Fields(v), "-")
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	if dirty && rev != "" {
+		rev += "-dirty"
+	}
+	return v, rev
+}
+
+func serverVersion() (string, string) {
+	info, _ := debug.ReadBuildInfo()
+	return resolveVersion(version, commit, info)
+}
+
+func versionLine() string {
+	v, c := serverVersion()
+	line := "teslamate-mcp version=" + v
+	if c != "" {
+		line += " commit=" + c
+	}
+	return line
+}
+
+// startupLine is the single config summary logged at startup. It must never
+// contain tokens, credentials, allowed emails or other secret values.
+func startupLine(cfg Config) string {
+	oauth := "off"
+	if cfg.broker != nil {
+		oauth = "on"
+	}
+	return "teslamate-mcp listening addr=:8000 upstream=" + cfg.base + " oauth=" + oauth + " allowed_origins=" + strconv.Itoa(len(cfg.origins))
+}
 
 type Config struct {
 	broker                        *broker
@@ -67,7 +129,8 @@ func config() (Config, error) {
 }
 
 func newHandler(cfg Config, client *http.Client) (http.Handler, error) {
-	server := mcp.NewServer(&mcp.Implementation{Name: "TeslaMate", Version: "0.1.0"}, &mcp.ServerOptions{
+	sv, _ := serverVersion()
+	server := mcp.NewServer(&mcp.Implementation{Name: "TeslaMate", Version: sv}, &mcp.ServerOptions{
 		Instructions: "Read-only TeslaMate telemetry and history. Values use the upstream TeslaMate settings; never assume units. Prefer narrow date ranges for history. Status is last logged data, not necessarily live. No tools wake or control the car.",
 	})
 	var tools []*mcp.Tool
@@ -140,6 +203,11 @@ func main() {
 		r.Body.Close()
 		return
 	}
+	if len(os.Args) == 2 && (os.Args[1] == "version" || os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println(versionLine())
+		return
+	}
+	log.Print(versionLine())
 	cfg, err := config()
 	if err != nil {
 		log.Fatal(err)
@@ -159,5 +227,6 @@ func main() {
 		log.Fatal(err)
 	}
 	srv := http.Server{Addr: ":8000", Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 45 * time.Second, MaxHeaderBytes: 65536}
+	log.Print(startupLine(cfg))
 	log.Fatal(srv.ListenAndServe())
 }

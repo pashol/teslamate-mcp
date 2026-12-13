@@ -201,7 +201,11 @@ Production. Publishing does not remove this server's allowlist.
 
 Do not enable verbose HTTP/auth debug logging in production: OAuth codes,
 browser transaction state and upstream credentials are sensitive. The Go server
-does not emit request logs; avoid OAuth query strings in tunnel access logs too.
+does not emit request logs. At startup it writes two lines to stderr (visible
+in `docker logs`): the version/commit and a config summary (listen address,
+upstream URL, OAuth on/off, number of allowed origins) — never tokens or
+secret values. `docker run --rm <image> teslamate-mcp version` prints the version line
+without starting the server. Avoid OAuth query strings in tunnel access logs too.
 Mocked automated tests cannot prove Google's real credentials, cookies through
 your reverse proxy, or ChatGPT's workspace permissions. A real browser login
 and tool call are required after deployment.

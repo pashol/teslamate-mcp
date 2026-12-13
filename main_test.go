@@ -4,11 +4,62 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestResolveVersion(t *testing.T) {
+	info := &debug.BuildInfo{
+		Main: debug.Module{Version: "v1.2.3"},
+		Settings: []debug.BuildSetting{
+			{Key: "vcs.revision", Value: "0123456789abcdef0123"},
+			{Key: "vcs.modified", Value: "true"},
+		},
+	}
+	for _, tc := range []struct{ v, c, wantV, wantC string }{
+		{"v2.0.0", "fedcba9876543210", "v2.0.0", "fedcba987654"}, // ldflags win, commit shortened
+		{"dev", "", "v1.2.3", "0123456789ab-dirty"},              // buildinfo fallback
+		{"", "", "v1.2.3", "0123456789ab-dirty"},
+		{"dev", "", "dev", ""},
+	} {
+		gotV, gotC := resolveVersion(tc.v, tc.c, info)
+		if tc.wantV == "dev" && tc.wantC == "" {
+			gotV, gotC = resolveVersion(tc.v, tc.c, nil)
+		}
+		if gotV != tc.wantV || gotC != tc.wantC {
+			t.Errorf("resolveVersion(%q,%q) = %q,%q want %q,%q", tc.v, tc.c, gotV, gotC, tc.wantV, tc.wantC)
+		}
+	}
+}
+
+func TestStartupLogLines(t *testing.T) {
+	oldV, oldC := version, commit
+	version, commit = "v1.2.3", "0123456789abcdef"
+	defer func() { version, commit = oldV, oldC }()
+	if line := versionLine(); line != "teslamate-mcp version=v1.2.3 commit=0123456789ab" {
+		t.Fatal(line)
+	}
+	cfg := Config{token: "mcp-secret-token", apiToken: "api-secret-token", base: "http://teslamateapi:8080",
+		origins: map[string]bool{"https://mcp.example.com": true, "https://other.example.com": true}}
+	line := startupLine(cfg)
+	for _, want := range []string{"listening addr=:8000", "upstream=http://teslamateapi:8080", "oauth=off", "allowed_origins=2"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("%q missing %q", line, want)
+		}
+	}
+	for _, secret := range []string{cfg.token, cfg.apiToken, "mcp.example.com", "other.example.com"} {
+		if strings.Contains(line, secret) {
+			t.Fatalf("startup line leaks %q: %q", secret, line)
+		}
+	}
+	cfg.broker = &broker{}
+	if line := startupLine(cfg); !strings.Contains(line, "oauth=on") {
+		t.Fatal(line)
+	}
+}
 
 func TestConfig(t *testing.T) {
 	t.Setenv("MCP_BEARER_TOKEN", strings.Repeat("a", 32))

@@ -1,12 +1,16 @@
 FROM golang:1.27.4-alpine AS builder
+ARG VERSION=dev
+ARG COMMIT=
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY main.go tools.go aggregate.go stats.go costs.go tools.json oauth.go oidc.go store.go consent.html ./
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -mod=readonly -trimpath -o /teslamate-mcp .
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT}" -o /teslamate-mcp .
 
 FROM alpine:3.23
+ARG VERSION=dev
+LABEL org.opencontainers.image.version=${VERSION}
 RUN apk add --no-cache ca-certificates \
     && mkdir -p /var/lib/teslamate-mcp \
     && chown 10001:10001 /var/lib/teslamate-mcp \
