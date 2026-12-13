@@ -4,7 +4,8 @@
 !main.go
 !tools.go
 !tools.json
-!pyproject.toml
-!src/
-!src/**
+!oidc.go
+!oauth.go
+!store.go
+!consent.html
 **/__pycache__/

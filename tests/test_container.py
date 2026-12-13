@@ -40,7 +40,8 @@ def test_compose_passes_optional_oauth_without_losing_bearer_access():
     assert environment["MCP_GOOGLE_CLIENT_ID"] == "dummy.apps.googleusercontent.com"
     assert environment["MCP_GOOGLE_CLIENT_SECRET"] == "dummy-secret"
     assert environment["MCP_BEARER_TOKEN"] == "test-token-not-for-production"
-    assert service["build"]["args"]["INSTALL_OAUTH"] == "true"
+    assert "MCP_OAUTH_PROVIDER" in environment
+    assert "MCP_OIDC_ISSUER" in environment
     state_mount = next(v for v in service["volumes"] if v["target"] == "/var/lib/teslamate-mcp")
     assert state_mount["type"] == "volume"
     assert not state_mount.get("read_only", False)

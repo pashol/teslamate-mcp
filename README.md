@@ -6,7 +6,7 @@ No direct database access, Tesla account credentials, vehicle commands, or wake-
 ## Setup help
 
 Start with the [step-by-step setup guide](docs/setup.md): choose bearer-only
-access or optional Google sign-in for ChatGPT, then follow the credential,
+access or optional Google, Infomaniak or custom OpenID Connect sign-in, then follow the credential,
 deployment, connection-check and troubleshooting instructions.
 **A working bearer-only deployment does not need to be changed.**
 
@@ -110,15 +110,15 @@ The exact wrapper/transport key depends on your MCP client. Clients requiring
 OAuth rather than static bearer headers can use the optional Google integration.
 Never paste NAS credentials into MCP configuration.
 
-## ChatGPT with Google sign-in
+## ChatGPT with Google, Infomaniak or another OIDC provider
 
-Google OAuth is **off by default**, including its extra packages and Docker
-storage. The original `compose.example.yml` remains bearer-only. Python users
-opt in with `pip install '.[oauth]'`; Docker users opt in with the
-`INSTALL_OAUTH=true` build argument (see `compose.oauth.example.yml`).
-Without Google settings, the server does not import the OAuth packages.
+OAuth is **off by default**. All modes run in the same Go binary. See
+[choosing a provider and migrating sessions](docs/setup.md#choosing-a-provider)
+before upgrading. Set `MCP_OAUTH_PROVIDER` to `google`, `infomaniak` or `oidc`.
+Use the credentials for the selected provider only. The original
+`compose.example.yml` remains bearer-only.
 
-When enabled, this server bridges ChatGPT's OAuth
+For example, with Google, this server bridges ChatGPT's OAuth
 registration flow to a Google **Web application** client. Google credentials
 stay on the server; ChatGPT receives server-specific tokens, not Google tokens.
 Existing static-bearer clients continue working.
@@ -153,7 +153,7 @@ Existing static-bearer clients continue working.
    override an env file. Partial OAuth configuration fails startup.
 3. Explicitly opt in using `compose.oauth.example.yml` alongside the base file,
    or merge its additions into **only** the existing stack's MCP service.
-   Set `build.args.INSTALL_OAUTH: "true"` and merge the named OAuth volume.
+   Merge the named OAuth volume. No build argument is needed.
    Mount `teslamate_mcp_oauth:/var/lib/teslamate-mcp`; the image creates this
    directory as UID/GID 10001, mode 700. The volume preserves encrypted sessions
    across container replacement. Keep both keys stable and back them up securely
@@ -184,23 +184,22 @@ reconnection and consent; use Google's current guidance when moving to
 Production. Publishing does not remove this server's allowlist.
 
 Do not enable verbose HTTP/auth debug logging in production: OAuth codes,
-browser transaction state and upstream credentials are sensitive. The app
-redacts credential-bearing diagnostic query URLs and disables Uvicorn access
-logs; configure the tunnel's access logging to avoid OAuth query strings too.
+browser transaction state and upstream credentials are sensitive. The Go server
+does not emit request logs; avoid OAuth query strings in tunnel access logs too.
 Mocked automated tests cannot prove Google's real credentials, cookies through
 your reverse proxy, or ChatGPT's workspace permissions. A real browser login
 and tool call are required after deployment.
 
 ## Development
 
-Docker runs Go for bearer-only mode and Python for Google OAuth. See
+Docker runs Go for all authentication modes. See
 [runtime selection and memory measurements](docs/setup.md#2-bearer-only-setup).
 Keep `tools.json` in sync with the Python `tools/list` response; the Go server
 embeds it. Run the Docker contract tests for both modes with:
 
 ```sh
 go test -race ./...
-docker build --build-arg INSTALL_OAUTH=true -t teslamate-contract .
+docker build -t teslamate-contract .
 MCP_TEST_IMAGE=teslamate-contract .venv/bin/python -m pytest -q
 ```
 
@@ -216,7 +215,7 @@ Run locally with `MCP_BEARER_TOKEN`, `TESLAMATE_API_URL`, optional upstream toke
 and `MCP_ALLOWED_ORIGINS` (comma-separated exact origins) in your environment:
 
 ```sh
-.venv/bin/python -m teslamate_mcp
+go run .
 ```
 
 Treat telemetry, location history, the upstream API token, and MCP token as

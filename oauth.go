@@ -53,7 +53,7 @@ func newBroker(ctx context.Context, cfg *providerConfig) (*broker, error) {
 	}
 	config := &fosite.Config{GlobalSecret: []byte(cfg.signing), EnforcePKCE: true, RefreshTokenScopes: []string{}, AccessTokenLifespan: time.Hour, AuthorizeCodeLifespan: 2 * time.Minute, RefreshTokenLifespan: refreshLife}
 	strategy := compose.NewOAuth2HMACStrategy(config)
-	server := compose.Compose(config, s, strategy, compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory, compose.OAuth2PKCEFactory)
+	server := compose.Compose(config, s, strategy, compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory, compose.OAuth2PKCEFactory, compose.OAuth2TokenRevocationFactory)
 	return &broker{store: s, server: server, strategy: strategy, client: client(), pending: map[string]login{}, registrations: rate.NewLimiter(rate.Every(time.Minute), 12)}, nil
 }
 func (b *broker) valid(ctx context.Context, token string) bool {
@@ -88,7 +88,7 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) bool {
 	base := b.cfg.base
 	path := r.URL.Path
 	switch path {
-	case "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/register", "/authorize", "/consent", "/auth/callback", "/token":
+	case "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/register", "/authorize", "/consent", "/auth/callback", "/token", "/revoke":
 	default:
 		return false
 	}
@@ -113,7 +113,14 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) bool {
 	case "GET /.well-known/oauth-protected-resource/mcp", "GET /.well-known/oauth-protected-resource":
 		send(w, 200, map[string]any{"resource": base + "/mcp", "authorization_servers": []string{base}, "scopes_supported": scopes, "bearer_methods_supported": []string{"header"}})
 	case "GET /.well-known/oauth-authorization-server":
-		send(w, 200, map[string]any{"issuer": base, "registration_endpoint": base + "/register", "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token", "token_endpoint_auth_methods_supported": []string{"none"}, "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "scopes_supported": scopes})
+		send(w, 200, map[string]any{
+			"issuer": base, "registration_endpoint": base + "/register",
+			"authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token",
+			"revocation_endpoint": base + "/revoke", "revocation_endpoint_auth_methods_supported": []string{"none"},
+			"token_endpoint_auth_methods_supported": []string{"none"}, "response_types_supported": []string{"code"},
+			"grant_types_supported":            []string{"authorization_code", "refresh_token"},
+			"code_challenge_methods_supported": []string{"S256"}, "scopes_supported": scopes,
+		})
 	case "POST /register":
 		b.register(w, r)
 	case "GET /authorize":
@@ -124,6 +131,9 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) bool {
 		b.callback(w, r)
 	case "POST /token":
 		b.token(w, r)
+	case "POST /revoke":
+		err := b.update(r.Context(), func(ctx context.Context) error { return b.server.NewRevocationRequest(ctx, r) })
+		b.server.WriteRevocationResponse(r.Context(), w, err)
 	default:
 		http.Error(w, "Method not allowed", 405)
 	}

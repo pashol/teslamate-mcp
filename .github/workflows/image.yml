@@ -22,11 +22,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Verify both runtimes before publishing
+      - name: Verify all authentication modes before publishing
         run: |
           go test -race ./...
           python -m pip install '.[test,oauth]'
-          docker build --build-arg INSTALL_OAUTH=true -t teslamate-contract .
+          docker build -t teslamate-contract .
           MCP_TEST_IMAGE=teslamate-contract python -m pytest -q
       - name: Set image name
         id: image
@@ -48,7 +48,6 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          build-args: INSTALL_OAUTH=true
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

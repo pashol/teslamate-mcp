@@ -30,28 +30,36 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
-@pytest.fixture(params=[False, True], ids=["bearer", "oauth"])
+@pytest.fixture(params=["bearer","google","infomaniak","oidc"],scope="module")
 def service(request):
     if not IMAGE:
         pytest.skip("set MCP_TEST_IMAGE for Docker integration")
     options = []
-    if request.param:
+    if request.param != "bearer":
         options.extend(["--tmpfs", "/var/lib/teslamate-mcp:uid=10001,mode=0700"])
-        for key, value in {
+        env = {
             "MCP_GOOGLE_CLIENT_ID": "dummy", "MCP_GOOGLE_CLIENT_SECRET": "dummy",
             "MCP_GOOGLE_ALLOWED_EMAILS": "test@example.org",
             "MCP_OAUTH_BASE_URL": "https://test.example.org",
             "MCP_ALLOWED_ORIGINS": "https://test.example.org",
             "MCP_OAUTH_SIGNING_KEY": "s"*40, "MCP_OAUTH_STORAGE_KEY": "A"*43+"=",
             "MCP_OAUTH_STORAGE_DIR": "/var/lib/teslamate-mcp",
-        }.items():
+        }
+        if request.param != "google":
+            env["MCP_OAUTH_PROVIDER"] = request.param
+            for k in ("CLIENT_ID", "CLIENT_SECRET", "ALLOWED_EMAILS"):
+                env["MCP_OIDC_"+k] = env.pop("MCP_GOOGLE_"+k)
+            if request.param == "oidc":
+                env["MCP_OIDC_ISSUER"] = "https://id.example.org"
+        for key, value in env.items():
             options.extend(["-e", f"{key}={value}"])
-    cid = docker("run", "-d", "--read-only", *options, "-p", "127.0.0.1::8000",
-                 "-e", f"MCP_BEARER_TOKEN={TOKEN}", "-e", "TESLAMATE_API_TOKEN=upstream",
-                 "-e", "TESLAMATE_API_URL=http://127.0.0.1:8080", IMAGE)
+    mock = docker("run", "-d", "-p", "127.0.0.1::8000", "python:3.13-slim","python","-c",MOCK)
+    cid = None
     try:
-        docker("exec", "-d", cid, "python", "-c", MOCK)
-        docker("exec", cid, "python", "-c", """
+        cid = docker("run", "-d", "--read-only", *options, "--network", "container:"+mock,
+                     "-e", f"MCP_BEARER_TOKEN={TOKEN}", "-e", "TESLAMATE_API_TOKEN=upstream",
+                     "-e", "TESLAMATE_API_URL=http://127.0.0.1:8080", IMAGE)
+        docker("exec", mock, "python", "-c", """
 import socket, time
 for _ in range(100):
     try:
@@ -62,7 +70,7 @@ for _ in range(100):
 else:
     raise RuntimeError("mock upstream did not start")
 """)
-        addr = docker("port", cid, "8000/tcp")
+        addr = docker("port", mock, "8000/tcp")
         with httpx.Client(base_url="http://" + addr, trust_env=False, headers={
             "Accept": "application/json, text/event-stream", "Authorization": "Bearer " + TOKEN
         }) as client:
@@ -77,7 +85,9 @@ else:
                 pytest.fail(docker("logs", cid))
             yield client, cid
     finally:
-        docker("rm", "-f", cid)
+        if cid:
+            docker("rm", "-f", cid)
+        docker("rm","-f",mock)
 
 
 def rpc(client, method, **params):
@@ -87,11 +97,14 @@ def rpc(client, method, **params):
 
 
 def test_runtime(service, request):
-    _, cid = service
+    c, cid = service
     assert docker("exec", cid, "id", "-u") == "10001"
-    assert docker("exec", cid, "cat", "/proc/1/comm") == (
-        "python" if request.node.callspec.params["service"] else "teslamate-mcp")
+    assert docker("exec", cid, "cat", "/proc/1/comm") == "teslamate-mcp"
     docker("exec", cid, "teslamate-mcp", "healthcheck")
+    if request.node.callspec.params["service"] != "bearer":
+        discovery=c.get("/.well-known/oauth-authorization-server",headers={"Host":"test.example.org","Authorization":""})
+        assert discovery.json()["issuer"]=="https://test.example.org"
+        assert "resource_metadata" in c.post("/mcp",headers={"Authorization":""}).headers["www-authenticate"]
 
 
 def test_contract(service):

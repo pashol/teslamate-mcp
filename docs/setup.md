@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Keep an existing working client | Bearer-only (default) | No changes |
 | A client supporting custom Authorization headers | Bearer-only | Base installation |
-| ChatGPT's OAuth connection using Google sign-in | Optional Google OAuth | OAuth extra/build plus Google configuration |
+| ChatGPT or other OAuth clients | Google, Infomaniak or custom OIDC | Provider settings and persistent storage |
 
 Both modes require authentication. **Optional OAuth does not mean anonymous
 access.** Never disable authentication to fix a ChatGPT connection error.
@@ -15,31 +15,78 @@ continues to work.
 
 This guide documents setup; reading it does not deploy anything.
 
-## 2. Bearer-only setup
+## Choosing a provider
 
-The Docker image starts a Go server for bearer-only deployments. Any nonempty
-Google or OAuth setting selects the Python service instead, including its
-configuration checks. Only one server runs. Keep the same OAuth volume and keys;
-no session conversion is needed. Installing OAuth dependencies alone does not
-select Python. For existing Compose files, remove any `command: python ...`
-override and use `["CMD", "teslamate-mcp", "healthcheck"]` or the image's own
-health check. To roll back, restore the previous image digest and its health check
-or temporarily use `command: ["python", "-m", "teslamate_mcp"]` on the new image.
+The same Go image serves all modes. Configure **one** identity provider at a
+time. The static bearer token stays active. For bearer-only mode clear all
+`MCP_GOOGLE_*`, `MCP_OIDC_*` and `MCP_OAUTH_*` values. Partial configuration
+fails at startup. Provider discovery happens on sign-in, so a successful
+health check does not validate your provider credentials.
+
+| `MCP_OAUTH_PROVIDER` | Issuer | Registration |
+| --- | --- | --- |
+| `google` | `https://accounts.google.com` | Google Web application, section 3 below |
+| `infomaniak` | `https://login.infomaniak.com` | [Infomaniak applications](https://manager.infomaniak.com/v3/ng/accounts/applications/list) |
+| `oidc` | Set `MCP_OIDC_ISSUER` to the exact HTTPS issuer including any path | Your provider |
+
+Use `https://mcp.example.com/auth/callback` with your real hostname for all
+providers. Register a confidential web client supporting authorization code,
+S256 PKCE, discovery and signed ID tokens. The server requests `openid email`.
+It requires `sub`, `email` and a boolean `email_verified: true` in the ID token,
+not only in UserInfo. Example for Infomaniak, **in addition to** the bearer,
+origin and four `MCP_OAUTH_*` base URL, signing, storage key and directory
+settings in section 4:
+
+```dotenv
+MCP_OAUTH_PROVIDER=infomaniak
+MCP_OIDC_CLIENT_ID=REPLACE_WITH_INFOMANIAK_CLIENT_ID
+MCP_OIDC_CLIENT_SECRET=REPLACE_WITH_INFOMANIAK_SECRET
+MCP_OIDC_ALLOWED_EMAILS=user@example.com
+```
+
+For Google you can keep the existing `MCP_GOOGLE_*` variables and omit the
+selector. When switching back, clear `MCP_OIDC_*` and restore the Google
+settings. Recreate the container after editing the environment. Never use a
+provider token as the MCP token.
+
+### Migration and rollback
+
+Back up the previous image digest, environment, Compose file, keys and storage.
+The Go broker creates `oidc-v1.db` in `MCP_OAUTH_STORAGE_DIR` (one instance,
+AES-GCM encrypted records). Keep the previous Fernet-format key and signing key.
+Python sessions are not imported. Disconnect and reconnect OAuth clients after
+upgrading. Changing the issuer, client ID, public origin, signing key or email
+allowlist invalidates all Go grants and client registrations, even if changed
+back. Wrong storage keys fail closed. Use the old image
+`ghcr.io/pashol/teslamate-mcp:sha-cb6e194` with the previous environment,
+volume and health check to roll back. Old Python session files are untouched.
+
+Local access tokens last one hour. Refresh tokens rotate with a 30-day lifetime;
+client registrations expire after 90 days. Provider tokens are discarded after
+login. A provider-side account change does not automatically revoke a local
+grant: revoke it at `/revoke` or update the allowlist and recreate the service.
+Remove an existing Python command override and use the image health check or
+`["CMD", "teslamate-mcp", "healthcheck"]`.
+
+## 2. Bearer-only setup
 
 Local Docker comparison (median of three fresh containers, RSS after 60 seconds,
 peak cgroup memory through 100 sequential `get_status` calls to a separate mock
 container, periodic health checks disabled):
 
-| Mode | Idle RSS before → after | Peak before → after |
+| Mode | Idle RSS (previous → Go OIDC) | Cgroup peak (previous → Go OIDC) |
 | --- | --- | --- |
-| Bearer | 60.1 → 9.0 MiB | 61.5 → 10.2 MiB |
-| Google OAuth configured, bearer calls | 88.0 → 87.3 MiB | 92.6 → 92.2 MiB |
+| Bearer | 9.0 → 16.8 MiB | 10.2 → 12.0 MiB |
+| Google configured | 87.3 → 17.0 MiB | 92.2 → 12.3 MiB |
+| Infomaniak configured | — → 17.2 MiB | — → 12.0 MiB |
+| Custom OIDC configured | — → 17.2 MiB | — → 12.4 MiB |
 
-OAuth differences are within run-to-run variation. These small responses do not
-predict memory use during large history queries.
+All requests used static bearer credentials. Concurrent test containers share
+executable pages, so their individually charged cgroup peaks may be lower than
+process RSS. These small responses do not measure interactive sign-in, large
+history queries or long-lived session storage.
 
-Already working? Stop here unless you specifically want to enable Google OAuth.
-Do not add Google settings, change the build argument, or mount OAuth storage.
+Already working? Stop here unless you specifically want to enable OAuth.
 
 For a new installation, follow [Docker / existing Tesla stack](../README.md#docker--existing-tesla-stack).
 The main points are:
@@ -166,8 +213,6 @@ services:
   teslamate-mcp:
     build:
       context: ./teslamate-mcp
-      args:
-        INSTALL_OAUTH: "true"
     env_file:
       - ./teslamate-mcp/runtime.env
     volumes:
@@ -223,24 +268,22 @@ API network separately. **Do not use them to replace the existing stack.**
 Here `--env-file` supplies Compose interpolation, unlike the service-level
 `env_file` described above.
 
-### Python without Docker
+### Go without Docker
 
 Install from the source directory:
 
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install '.[oauth]'
+go build -o teslamate-mcp .
 ```
 
 Provide the settings through a secure environment mechanism, using an absolute,
 private, writable `MCP_OAUTH_STORAGE_DIR` on that host, then run:
 
 ```sh
-.venv/bin/python -m teslamate_mcp
+./teslamate-mcp
 ```
 
 The application does **not** automatically load `runtime.env`.
-For bearer-only Python use, install `.` instead of `.[oauth]`.
 
 ## 6. Check the reverse proxy and public endpoint
 
@@ -297,7 +340,7 @@ Google's test-user list is not a substitute for the server's allowlist.
 | “Der MCP-Server hat den Zugriff verweigert” with No authentication | This server is protected. Use a bearer-capable client, or explicitly enable OAuth and choose OAuth in ChatGPT. |
 | OAuth discovery returns 401 | Confirm the OAuth build was deployed and all seven settings reach the container; check the tunnel forwards the full hostname. |
 | Plain-text 401 or tunnel login page | Check the proxy access policy and header forwarding. The application's missing-bearer response is JSON. |
-| “Optional .[oauth] dependencies” startup error | Rebuild with `INSTALL_OAUTH: "true"` or install `.[oauth]`. Adding credentials alone does not install the extra. |
+| Cannot authenticate OAuth store | Restore the correct storage key and matching volume. |
 | Partial OAuth configuration startup error | Supply all seven OAuth settings; check inline environment values aren't overriding `env_file`. |
 | Google `redirect_uri_mismatch` | Match `https://mcp.example.com/auth/callback` exactly, with HTTPS and no trailing slash. |
 | Google `invalid_client` | Check the current client ID/secret pair belongs to the selected Web application client and is not a deleted/rotated credential. |
@@ -322,7 +365,7 @@ If using the new source in bearer-only mode instead:
 
 1. Remove/empty **all seven** OAuth settings from the MCP container's environment.
    Leaving only some configured intentionally fails startup.
-2. Remove `INSTALL_OAUTH: "true"`/the OAuth override and remove only the OAuth
+2. Remove the OAuth override and remove only the OAuth
    service mount if desired. Keep the named volume itself for possible reuse.
 3. Keep the existing `MCP_BEARER_TOKEN` and upstream settings.
 4. Validate Compose, then rebuild/recreate only `teslamate-mcp`.

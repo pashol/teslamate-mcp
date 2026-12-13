@@ -271,3 +271,12 @@ func TestRestartAndSwitch(t *testing.T) {
 	f.list(access, 401)
 	f.request("POST", "/token", refresh.Encode(), 400)
 }
+
+func TestRevoke(t *testing.T) {
+	f := setupFlow(t)
+	access, refresh := f.exchange(f.authorize())
+	f.list(access, 200)
+	f.request("POST", "/revoke", url.Values{"client_id": {f.id}, "token": {refresh.Get("refresh_token")}}.Encode(), 200)
+	f.list(access, 401)
+	f.request("POST", "/token", refresh.Encode(), 400)
+}
