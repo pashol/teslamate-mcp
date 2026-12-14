@@ -238,11 +238,16 @@ func TestOAuthFlow(t *testing.T) {
 	}
 	f.request("POST", "/token", p.Encode(), 400)
 	f.list("invalid."+strings.Split(access, ".")[1], 401)
-	_, rotated := f.exchange(refresh)
+	access2, rotated := f.exchange(refresh)
 	if rotated.Get("refresh_token") == refresh.Get("refresh_token") {
 		t.Fatal("rotation")
 	}
-	f.request("POST", "/token", refresh.Encode(), 400)
+	// Reuse within the grace window replays the rotated pair instead of
+	// revoking the family (parallel clients racing one rotation).
+	replayed, replayedRefresh := f.exchange(refresh)
+	if replayed != access2 || replayedRefresh.Get("refresh_token") != rotated.Get("refresh_token") {
+		t.Fatal("grace replay must return the rotated pair")
+	}
 	for _, v := range []string{access, refresh.Get("refresh_token"), "provider-only", p.Get("code_verifier")} {
 		if strings.Contains(logs.String(), v) {
 			t.Fatal("secret logged")

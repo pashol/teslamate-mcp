@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"io"
@@ -409,6 +410,13 @@ func (b *broker) prepareAssertion(r *http.Request) bool {
 	var c fosite.Client
 	err := b.update(ctx, func(ctx context.Context) error {
 		var err error
+		if id := r.PostForm.Get("client_id"); chatGPTID.MatchString(id) {
+			// Fosite's MapClaims.Valid has no clock-skew accounting at all;
+			// ChatGPT signs on its own servers, so verify its assertions
+			// here with a bounded tolerance instead.
+			c, err = b.verifyChatGPTAssertion(ctx, r.PostForm.Get("client_assertion"), id)
+			return err
+		}
 		c, err = b.server.(*fosite.Fosite).DefaultClientAuthenticationStrategy(ctx, r, r.PostForm)
 		return err
 	})
@@ -418,6 +426,95 @@ func (b *broker) prepareAssertion(r *http.Request) bool {
 	*r = *r.WithContext(context.WithValue(r.Context(), authenticatedClient{}, c))
 	return true
 }
+// assertionTolerance bounds how far ChatGPT's signing clock may lead ours
+// on iat/nbf. exp stays strict: the jti replay record needs a live expiry.
+const assertionTolerance = 30 * time.Second
+
+func (b *broker) verifyChatGPTAssertion(ctx context.Context, assertion, clientID string) (fosite.Client, error) {
+	sig, err := jose.ParseSigned(assertion)
+	if err != nil {
+		return nil, invalid
+	}
+	// go-jose v3 exposes no parsed-header accessor; kid/alg only select and
+	// constrain the key below, the signature check stays cryptographic.
+	parts := strings.Split(assertion, ".")
+	if len(parts) != 3 {
+		return nil, invalid
+	}
+	hdrRaw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, invalid
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if json.Unmarshal(hdrRaw, &hdr) != nil || hdr.Alg != "RS256" {
+		return nil, invalid
+	}
+	keys, _ := ctx.Value(assertionKeys{}).(*jose.JSONWebKeySet)
+	if keys == nil {
+		return nil, invalid
+	}
+	var key *jose.JSONWebKey
+	for i := range keys.Keys {
+		if keys.Keys[i].KeyID == hdr.Kid || hdr.Kid == "" && len(keys.Keys) == 1 {
+			key = &keys.Keys[i]
+			break
+		}
+	}
+	if key == nil {
+		return nil, invalid
+	}
+	payload, err := sig.Verify(key.Key)
+	if err != nil {
+		return nil, invalid
+	}
+	var claims struct {
+		Iss string `json:"iss"`
+		Sub string `json:"sub"`
+		Aud any    `json:"aud"`
+		Exp int64  `json:"exp"`
+		Iat *int64 `json:"iat"`
+		Nbf *int64 `json:"nbf"`
+		Jti string `json:"jti"`
+	}
+	if json.Unmarshal(payload, &claims) != nil || claims.Iss != clientID || claims.Sub != clientID || claims.Jti == "" {
+		return nil, invalid
+	}
+	now := time.Now()
+	if claims.Exp <= now.Unix() || claims.Exp-now.Unix() > 3600 {
+		return nil, invalid
+	}
+	if claims.Iat != nil && *claims.Iat > now.Add(assertionTolerance).Unix() {
+		return nil, invalid
+	}
+	if claims.Nbf != nil && *claims.Nbf > now.Add(assertionTolerance).Unix() {
+		return nil, invalid
+	}
+	audOK := false
+	switch aud := claims.Aud.(type) {
+	case string:
+		audOK = aud == b.cfg.base+"/token"
+	case []any:
+		for _, a := range aud {
+			if a == b.cfg.base+"/token" {
+				audOK = true
+			}
+		}
+	}
+	if !audOK {
+		return nil, invalid
+	}
+	if b.ClientAssertionJWTValid(ctx, claims.Jti) != nil {
+		return nil, invalid
+	}
+	if err := b.SetClientAssertionJWT(ctx, claims.Jti, time.Unix(claims.Exp, 0)); err != nil {
+		return nil, invalid
+	}
+	return b.GetClient(ctx, clientID)
+}
+
 func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery != "" || r.ParseForm() != nil || !unique(r.PostForm) || !b.prepareAssertion(r) || r.PostForm.Get("resource") != "" && r.PostForm.Get("resource") != b.cfg.base+"/mcp" {
 		bad(w)
@@ -425,12 +522,17 @@ func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 	}
 	var ar fosite.AccessRequester
 	var resp fosite.AccessResponder
+	var replay *spentRecord
 	err := b.update(r.Context(), func(ctx context.Context) error {
 		if r.PostForm.Get("grant_type") == "refresh_token" {
 			sig := b.strategy.RefreshTokenSignature(ctx, r.PostForm.Get("refresh_token"))
-			var family string
-			if b.read(txFrom(ctx), "spent", sig, &family) == nil {
-				return b.RevokeRefreshToken(ctx, family)
+			if rec, ok := b.readSpent(txFrom(ctx), sig); ok {
+				if rec.Access != "" && time.Now().Unix() < rec.ReplayUntil {
+					cp := rec
+					replay = &cp
+					return nil
+				}
+				return b.RevokeRefreshToken(ctx, rec.Family)
 			}
 		}
 		var err error
@@ -439,8 +541,45 @@ func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		resp, err = b.server.NewAccessResponse(ctx, ar)
-		return err
+		if err != nil {
+			return err
+		}
+		if r.PostForm.Get("grant_type") == "refresh_token" {
+			m := resp.ToMap()
+			refresh, _ := m["refresh_token"].(string)
+			scope, _ := m["scope"].(string)
+			var expiresIn int64
+			switch v := m["expires_in"].(type) {
+			case int:
+				expiresIn = int64(v)
+			case int64:
+				expiresIn = v
+			case float64:
+				expiresIn = int64(v)
+			}
+			now := time.Now().Unix()
+			sig := b.strategy.RefreshTokenSignature(ctx, r.PostForm.Get("refresh_token"))
+			return b.put(txFrom(ctx), "spent", sig, spentRecord{
+				Family: ar.GetID(), Access: resp.GetAccessToken(), Refresh: refresh,
+				Scope: scope, ExpiresIn: expiresIn, At: now,
+				ReplayUntil: now + int64(refreshReplayGrace/time.Second),
+			}, refreshLife)
+		}
+		return nil
 	})
+	if replay != nil {
+		expiresIn := replay.ExpiresIn - (time.Now().Unix() - replay.At)
+		if expiresIn < 0 {
+			expiresIn = 0
+		}
+		body := map[string]any{"access_token": replay.Access, "token_type": "Bearer", "expires_in": expiresIn, "refresh_token": replay.Refresh}
+		if replay.Scope != "" {
+			body["scope"] = replay.Scope
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		send(w, 200, body)
+		return
+	}
 	if err != nil || resp == nil {
 		send(w, 400, map[string]string{"error": "invalid_grant"})
 		return

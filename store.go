@@ -33,6 +33,38 @@ var invalid = errors.New("invalid authorization")
 
 const refreshLife = 30 * 24 * time.Hour
 
+// refreshReplayGrace bounds the window in which presenting a just-rotated
+// refresh token again returns the pair it was rotated into, instead of
+// revoking the family. Parallel clients (ChatGPT's connector workers) race
+// one rotation; the loser must not kill the winner's grant.
+const refreshReplayGrace = 30 * time.Second
+
+// spentRecord is what a rotated refresh token leaves behind: the family it
+// belonged to (kept for the token's full life so a late replay is still
+// treated as theft) plus, for the grace window, the pair it rotated into.
+type spentRecord struct {
+	Family      string
+	Access      string
+	Refresh     string
+	Scope       string
+	ExpiresIn   int64
+	At          int64
+	ReplayUntil int64
+}
+
+func (s *store) readSpent(tx *bolt.Tx, sig string) (spentRecord, bool) {
+	var rec spentRecord
+	if err := s.read(tx, "spent", sig, &rec); err == nil && (rec.Family != "" || rec.Access != "") {
+		return rec, true
+	}
+	// Records written before spentRecord existed hold the bare family ID.
+	var family string
+	if err := s.read(tx, "spent", sig, &family); err == nil {
+		return spentRecord{Family: family}, true
+	}
+	return spentRecord{}, false
+}
+
 func openStore(cfg *providerConfig) (*store, error) {
 	block, err := aes.NewCipher(cfg.key)
 	if err != nil {
@@ -273,7 +305,7 @@ func (s *store) DeleteRefreshTokenSession(ctx context.Context, id string) error 
 	return remove(ctx, "refresh", id)
 }
 func (s *store) RotateRefreshToken(ctx context.Context, requestID, id string) error {
-	if err := s.put(txFrom(ctx), "spent", id, requestID, refreshLife); err != nil {
+	if err := s.put(txFrom(ctx), "spent", id, spentRecord{Family: requestID}, refreshLife); err != nil {
 		return err
 	}
 	return s.RevokeRefreshToken(ctx, requestID)
