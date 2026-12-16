@@ -4,7 +4,7 @@ ARG COMMIT=
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
-COPY main.go tools.go aggregate.go stats.go costs.go tools.json oauth.go oidc.go store.go consent.html ./
+COPY main.go tools.go drive.go aggregate.go stats.go costs.go tools.json oauth.go oidc.go store.go consent.html ./
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT}" -o /teslamate-mcp .
 

@@ -11,6 +11,24 @@ from teslamate_mcp.server import create_app
 TOKEN = "t" * 48
 
 
+async def test_drive_pages():
+    points = [{"speed": 1, "pad": "x" * 5000}] * 1000 + [{"speed": 2}]
+    def upstream(request):
+        assert request.url.query == b""
+        return httpx.Response(200, json={"data": {"drive": {"drive_details": points}, "units": {"unit_of_length": "km"}}})
+    async with session(app_with_upstream(upstream)) as s:
+        for page in (1, 3, 4):
+            args = {"car_id": 1, "drive_id": 901}
+            if page > 1:
+                args["page"] = page
+            result = await s.call_tool("get_drive", args)
+            assert not result.isError
+            obj = result.structuredContent
+            assert obj["pagination"] == dict(page=page, page_size=500, total_points=1001, has_more=page == 1)
+            assert obj["data"]["drive"]["drive_details"] == points[(page-1)*500:page*500]
+            assert obj["data"]["units"]["unit_of_length"] == "km"
+
+
 @asynccontextmanager
 async def session(app, token=TOKEN):
     async with app.router.lifespan_context(app):

@@ -3,6 +3,7 @@
 !go.sum
 !main.go
 !tools.go
+!drive.go
 !aggregate.go
 !stats.go
 !costs.go

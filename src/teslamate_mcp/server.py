@@ -99,9 +99,9 @@ def create_app(settings: Settings, *, transport: httpx.AsyncBaseTransport | None
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                 idempotentHint=True, openWorldHint=True)
 
-    async def fetch(path: str, params: dict | None = None) -> CallToolResult:
+    async def fetch(path: str, params: dict | None = None, **options) -> CallToolResult:
         try:
-            data = await api.get(path, params)
+            data = await api.get(path, params, **options)
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
                 structuredContent=data if isinstance(data, dict) else {"result": data},
@@ -168,9 +168,10 @@ def create_app(settings: Settings, *, transport: httpx.AsyncBaseTransport | None
         return await fetch(f"/api/v1/cars/{car_id}/drives", params)
 
     @mcp.tool(annotations=read_only)
-    async def get_drive(car_id: PositiveID, drive_id: PositiveID) -> CallToolResult:
-        """Get details of a recorded drive."""
-        return await fetch(f"/api/v1/cars/{car_id}/drives/{drive_id}")
+    async def get_drive(car_id: PositiveID, drive_id: PositiveID,
+                        page: PositiveID | None = None, page_size: PageSize | None = None) -> CallToolResult:
+        """Get a recorded drive. Over 4 MiB or with paging arguments, data.drive.drive_details is paged (default 500). Increment page with the same page_size while pagination.has_more."""
+        return await fetch(f"/api/v1/cars/{car_id}/drives/{drive_id}", page=page, page_size=page_size)
 
     @mcp.tool(annotations=read_only)
     async def get_updates(car_id: PositiveID) -> CallToolResult:

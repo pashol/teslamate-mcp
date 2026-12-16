@@ -11,6 +11,42 @@ def settings(**kwargs):
     return Settings(mcp_token="a" * 48, **kwargs)
 
 
+async def test_drive_boundaries():
+    path = "/api/v1/cars/1/drives/1"
+    data = {"data": {"drive": {"drive_details": [{"speed": 1}, {"speed": 2}]}}}
+    response = httpx.Response(200, json=data)
+    api = TeslaMateAPI(settings(), transport=httpx.MockTransport(lambda _: response))
+    assert await api.get(path) == data
+    result = await api.get(path, page=2, page_size=1)
+    assert result["data"]["drive"]["drive_details"] == [{"speed": 2}]
+    response = httpx.Response(200, content=response.content + b"{}")
+    with pytest.raises(APIError, match="invalid JSON"):
+        await api.get(path, page=1)
+    response = httpx.Response(200, headers={"content-length": "67108865"}, content=b"{}")
+    with pytest.raises(APIError, match="64 MiB"):
+        await api.get(path)
+
+
+@pytest.mark.parametrize("body,expected", [
+    (b'{"data":{"drive":{"drive_details":[{}],"drive_details":[]}}}', "invalid JSON"),
+    (b'{"pagination":{},"data":{"drive":{"drive_details":[]}}}', "invalid JSON"),
+    (b'{"meta":"' + b"x" * 4096 + b'",', "reduce page_size"),
+], ids=["duplicate", "collision", "budget"])
+async def test_invalid_drive_envelope(body, expected):
+    api = TeslaMateAPI(settings(max_response_bytes=1024),
+                       transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body)))
+    with pytest.raises(APIError, match=expected):
+        await api.get("/api/v1/cars/1/drives/1", page=1)
+
+
+async def test_drive_deadline():
+    def upstream(request):
+        assert request.extensions["timeout"]["read"] == 30
+        return httpx.Response(200, json={})
+    api = TeslaMateAPI(settings(timeout_seconds=60), transport=httpx.MockTransport(upstream))
+    await api.get("/api/v1/cars/1/drives/1")
+
+
 async def test_preserves_json_and_filters_and_bearer_header():
     def upstream(request):
         assert request.method == "GET"

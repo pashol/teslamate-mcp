@@ -46,7 +46,18 @@ are returned. Do not treat a single page as the complete history.
 Dates normalize to UTC. Units and response JSON are retained from TeslaMateAPI.
 Top-level arrays appear under `result` in structured MCP content (text remains unchanged).
 
-History responses are limited to 4 MiB with a 20-second total request deadline.
+`get_drive` returns the full response up to 4 MiB by default. Larger drives
+automatically return the first 500 points. Set `page` (starting at 1) or
+`page_size` (1–500) to request paging even for a short drive. For example:
+`{"car_id":1,"drive_id":901,"page":2,"page_size":500}`.
+Only `data.drive.drive_details` is sliced. Check top-level `pagination`
+(`total_points`, `page`, `page_size`, `has_more`); increment `page` with the
+same `page_size` until `has_more` is false. Each call streams the full drive
+from TeslaMateAPI once (64 MiB maximum, 30 seconds), without caching.
+For summaries use `list_drives` instead. If a page exceeds 4 MiB, restart
+at page 1 with a smaller `page_size`.
+
+Other history responses are limited to 4 MiB with a 20-second total request deadline.
 Prefer narrow date ranges and use pagination for longer histories.
 The adapter requests uncompressed upstream responses and rejects compressed
 responses before decoding, keeping the size guard effective against expansion.

@@ -314,7 +314,7 @@
   },
   {
     "name": "get_drive",
-    "description": "Get details of a recorded drive.",
+    "description": "Get a recorded drive. Over 4 MiB or with paging arguments, data.drive.drive_details is paged (default 500). Increment page with the same page_size while pagination.has_more.",
     "inputSchema": {
       "properties": {
         "car_id": {
@@ -326,6 +326,16 @@
           "exclusiveMinimum": 0,
           "title": "Drive Id",
           "type": "integer"
+        },
+        "page": {
+          "anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}],
+          "default": null,
+          "title": "Page"
+        },
+        "page_size": {
+          "anyOf": [{"maximum": 500, "minimum": 1, "type": "integer"}, {"type": "null"}],
+          "default": null,
+          "title": "Page Size"
         }
       },
       "required": [

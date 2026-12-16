@@ -97,8 +97,11 @@ func client() *http.Client {
 func failure(msg string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
 }
-func fetchBytes(ctx context.Context, c Config, cl *http.Client, path string) ([]byte, *mcp.CallToolResult) {
-	const unavailable = "TeslaMateAPI unavailable or timed out"
+
+const unavailable = "TeslaMateAPI unavailable or timed out"
+const responseLimit = 4 << 20
+
+func openResponse(ctx context.Context, c Config, cl *http.Client, path string) (*http.Response, *mcp.CallToolResult) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.base+path, nil)
 	if err != nil {
 		return nil, failure(unavailable)
@@ -115,26 +118,34 @@ func fetchBytes(ctx context.Context, c Config, cl *http.Client, path string) ([]
 	if err != nil {
 		return nil, failure(unavailable)
 	}
-	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		res.Body.Close()
 		return nil, failure(fmt.Sprintf("TeslaMateAPI returned HTTP %d", res.StatusCode))
 	}
 	if enc := res.Header.Values("Content-Encoding"); len(enc) > 1 || len(enc) == 1 && !strings.EqualFold(enc[0], "identity") {
+		res.Body.Close()
 		return nil, failure("TeslaMateAPI returned a compressed response; uncompressed data is required")
 	}
-	const limit = 4 << 20
-	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	return res, nil
+}
+
+func fetchBytes(ctx context.Context, c Config, cl *http.Client, path string) ([]byte, *mcp.CallToolResult) {
+	res, fail := openResponse(ctx, c, cl, path)
+	if fail != nil {
+		return nil, fail
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
 	if err != nil {
 		return nil, failure(unavailable)
 	}
-	if len(b) > limit {
+	if len(b) > responseLimit {
 		return nil, failure("TeslaMateAPI response too large; use a narrower date range")
 	}
-	b = bytes.TrimSpace(b)
 	if !utf8.Valid(b) || !json.Valid(b) {
 		return nil, failure("TeslaMateAPI returned invalid JSON")
 	}
-	return b, nil
+	return bytes.TrimSpace(b), nil
 }
 
 func fetch(ctx context.Context, c Config, cl *http.Client, path string) *mcp.CallToolResult {
@@ -142,6 +153,10 @@ func fetch(ctx context.Context, c Config, cl *http.Client, path string) *mcp.Cal
 	if fail != nil {
 		return fail
 	}
+	return jsonResult(path, b)
+}
+
+func jsonResult(path string, b []byte) *mcp.CallToolResult {
 	result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
 	switch b[0] {
 	case '[':

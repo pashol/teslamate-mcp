@@ -146,6 +146,9 @@ func newHandler(cfg Config, client *http.Client) (http.Handler, error) {
 			if err != nil {
 				return failure(err.Error()), nil
 			}
+			if tool.Name == "get_drive" {
+				return fetchDrive(ctx, cfg, client, path, req.Params.Arguments), nil
+			}
 			return fetch(ctx, cfg, client, path), nil
 		})
 	}

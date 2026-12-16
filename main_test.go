@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"runtime/debug"
@@ -10,6 +11,83 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestDrivePaging(t *testing.T) {
+	const path = "/api/v1/cars/1/drives/901"
+	body := `{"data":{"drive":{"drive_details":[` + strings.Repeat(`{"speed":1,"pad":"`+strings.Repeat("x", 5000)+`"},`, 1000) + `{"speed":2}],"drive_id":901},"units":{"unit_of_length":"km"}}}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() != path {
+			t.Error(r.URL)
+		}
+		w.Write([]byte(body))
+	}))
+	defer s.Close()
+	for _, page := range []int{0, 3, 4} {
+		args, _ := json.Marshal(map[string]int{"page": page, "page_size": 500})
+		if page == 0 {
+			args = []byte(`{}`)
+		}
+		res := fetchDrive(context.Background(), Config{base: s.URL}, client(), path, args)
+		var got struct {
+			Pagination struct {
+				Total int  `json:"total_points"`
+				More  bool `json:"has_more"`
+			}
+			Data struct {
+				Drive struct {
+					Points []struct{ Speed int } `json:"drive_details"`
+				}
+				Units map[string]string
+			}
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		if res.IsError || json.Unmarshal([]byte(text), &got) != nil || got.Pagination.Total != 1001 || got.Pagination.More != (page == 0) || got.Data.Units["unit_of_length"] != "km" {
+			t.Fatalf("page %d: %.160s", page, text)
+		}
+		points := got.Data.Drive.Points
+		if len(points) != map[int]int{0: 500, 3: 1, 4: 0}[page] || page == 3 && points[0].Speed != 2 {
+			t.Fatalf("wrong points page %d", page)
+		}
+	}
+}
+
+func TestDriveBoundaries(t *testing.T) {
+	const body = `{"data":{"drive":{"drive_details":[{"speed":1},{"speed":2}]}}}`
+	for _, tc := range []struct{ args, suffix, want string }{
+		{`{}`, "", body},
+		{`{"page":2,"page_size":1}`, "", `"drive_details":[{"speed":2}]`},
+		{`{"page":1}`, "{}", "invalid drive JSON"},
+		{`{"page_size":501}`, "", "invalid tool arguments"},
+		{`{}`, "oversized", "64 MiB"},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tc.suffix == "oversized" {
+				w.Header().Set("Content-Length", "67108865")
+			}
+			w.Write([]byte(body + tc.suffix))
+		}))
+		res := fetchDrive(context.Background(), Config{base: s.URL}, client(), "/api/v1/cars/1/drives/1", []byte(tc.args))
+		s.Close()
+		if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, tc.want) {
+			t.Errorf("%s: got %s, want %s", tc.args, text, tc.want)
+		}
+	}
+}
+
+func TestInvalidDriveEnvelope(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`{"data":{"drive":{"drive_details":[{}],"drive_details":[]}}}`, "invalid drive JSON"},
+		{`{"pagination":{},"data":{"drive":{"drive_details":[]}}}`, "invalid drive JSON"},
+		{`{"meta":"` + strings.Repeat("x", responseLimit) + `",`, "reduce page_size"},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(tc.body)) }))
+		res := fetchDrive(context.Background(), Config{base: s.URL}, client(), "/api/v1/cars/1/drives/1", []byte(`{"page":1}`))
+		s.Close()
+		if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, tc.want) {
+			t.Errorf("expected %s", tc.want)
+		}
+	}
+}
 
 func TestResolveVersion(t *testing.T) {
 	info := &debug.BuildInfo{

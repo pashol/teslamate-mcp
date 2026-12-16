@@ -19,7 +19,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        if self.path.endswith('/999'):
+        if self.path == '/api/v1/cars/1/drives/901':
+            points = [{'speed': 1, 'pad': 'x' * 5000}] * 1000 + [{'speed': 2}]
+            self.wfile.write(json.dumps({'data': {'drive': {'drive_details': points}}}).encode())
+        elif self.path.endswith('/999'):
             self.wfile.write(b'[' + b' ' * 4194304 + b']')
         elif parse_qs(urlsplit(self.path).query).get('show') == ['500']:
             # Aggregate collectors request show=500 and require a realistic
@@ -137,6 +140,13 @@ def test_contract(service):
         assert url.path == "/api/v1/" + path
         assert parse_qs(url.query) == ({"page": ["1"], "show": ["100"]}
                                         if path.endswith(("charges", "drives")) else {})
+    drive = rpc(c, "tools/call", name="get_drive", arguments={
+        "car_id": 1, "drive_id": 901, "page": 3, "page_size": 500,
+    })
+    assert drive["structuredContent"] == json.loads(drive["content"][0]["text"]) == {
+        "data": {"drive": {"drive_details": [{"speed": 2}]}},
+        "pagination": {"total_points": 1001, "page": 3, "page_size": 500, "has_more": False},
+    }
     filtered = rpc(c, "tools/call", name="list_drives", arguments={
         "car_id": 1, "min_distance": 2, "max_distance": 10, "location": "Home",
         "start_date": "2026-01-01T01:00:00+01:00", "page": 2,
